@@ -1,4 +1,7 @@
 {
   "extends": "@repo/typescript-config/browser-library.json",
-  "include": ["src", "tsdown.config.ts"]
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src", "tests", "*.config.ts"]
 }

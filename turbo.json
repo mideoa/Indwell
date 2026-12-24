@@ -11,6 +11,14 @@
     "check-types": {
       "dependsOn": ["topo"]
     },
+    "test": {
+      "dependsOn": ["topo"],
+      "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"]
+    },
+    "watch": {
+      "cache": false,
+      "persistent": true
+    },
     "dev": {
       "cache": false,
       "persistent": true

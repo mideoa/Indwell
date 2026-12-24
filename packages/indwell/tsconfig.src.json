@@ -1,0 +1,4 @@
+{
+  "extends": "@repo/typescript-config/browser-library.json",
+  "include": ["src"]
+}

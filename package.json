@@ -6,6 +6,8 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
+    "test": "turbo run test",
+    "watch": "turbo run watch",
     "check": "turbo run lint check-types",
     "check-types": "turbo run check-types",
     "lint": "biome check .",

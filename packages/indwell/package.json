@@ -21,13 +21,19 @@
   "scripts": {
     "build": "tsdown",
     "dev": "tsdown --watch",
-    "check-types": "tsc --noEmit"
+    "test": "vitest run",
+    "watch": "vitest --watch",
+    "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.src.json"
   },
   "devDependencies": {
     "@arethetypeswrong/core": "^0.18.5",
     "@repo/typescript-config": "workspace:*",
+    "@types/node": "^24.19.5",
+    "@vitest/browser-playwright": "^5.1.2",
+    "playwright": "^1.66.1",
     "publint": "^0.3.25",
     "tsdown": "^0.23.11",
-    "typescript": "^7.1.2"
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }
