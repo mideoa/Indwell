@@ -25,8 +25,13 @@ export interface Rows {
   changed: boolean;
 }
 
+export interface ListRows {
+  header: Element | undefined;
+  rows: Element[];
+}
+
 /** Where a page ended, and enough about its rows to find that place again. */
-interface Mark {
+export interface Mark {
   /** How many rows came before the next page. */
   position: number;
   /** A hash of the text of all those rows. */
@@ -71,13 +76,28 @@ export function readRows(
     }
     start = place.position + 1;
   }
-  const notice = '(The list changed since the last page. Earlier rows may be new or different.)';
+  const notice = changed
+    ? '(The list changed since the last page. Earlier rows may be new or different.)'
+    : undefined;
   if (start > total) {
     let text = total === 0 ? 'No rows.' : `No row ${start}. The last row is ${total}.`;
-    if (changed) text += `\n${notice}`;
+    if (notice) text += `\n${notice}`;
     return { ...empty, text, total, changed };
   }
+  return { ...readPage(list, { header, rows }, start, maxTokens, notice), changed };
+}
 
+/** Describes rows from `start` until the page is full or `end` is reached. */
+export function readPage(
+  list: Element,
+  { header, rows }: ListRows,
+  start: number,
+  maxTokens: number,
+  notice?: string,
+  end: number = rows.length,
+): Omit<Rows, 'changed'> {
+  const elements = new Map<string, Element>();
+  const total = rows.length;
   const units = new Set([...rows, ...(header ? [header] : [])]);
   const lines: string[] = [];
   let left = Math.max(0, maxTokens * charactersPerToken - reservedCharacters);
@@ -97,7 +117,7 @@ export function readRows(
       if (line.length < left / 2) add(line, walker.elements);
     }
     const linesBeforeRows = lines.length;
-    for (; next <= total; next++) {
+    for (; next <= end; next++) {
       const walker = new Walker();
       const row = walker.describe(rows[next - 1] as Element, units);
       if (!row) continue;
@@ -118,14 +138,14 @@ export function readRows(
   }
 
   const last = next - 1;
-  if (changed) lines.unshift(notice);
+  if (notice) lines.unshift(notice);
   lines.unshift(
     start === last ? `Row ${start} of ${total}:` : `Rows ${start}-${last} of ${total}:`,
   );
-  if (last === total) return { text: lines.join('\n'), elements, total, next: undefined, changed };
+  if (last === end) return { text: lines.join('\n'), elements, total, next: undefined };
   const mark = addMark(list, rows, start - 1, last);
-  lines.push(`(${total - last} more, after ${mark})`);
-  return { text: lines.join('\n'), elements, total, next: mark, changed };
+  lines.push(`(${end - last} more, after ${mark})`);
+  return { text: lines.join('\n'), elements, total, next: mark };
 }
 
 function addMark(list: Element, rows: Element[], start: number, end: number): string {
@@ -139,36 +159,49 @@ function addMark(list: Element, rows: Element[], start: number, end: number): st
     if (samePage && known.hash === hash) mark = name;
   }
   if (!listMarks.has(mark)) nextMark++;
-  listMarks.set(mark, {
-    position: end,
-    hash,
-    rows: rows.slice(start, end).map((element) => ({ element, text: rowText(element) })),
-  });
+  listMarks.set(mark, markRows(rows, start, end));
   const oldest = listMarks.keys().next().value;
   if (listMarks.size > maxMarks && oldest) listMarks.delete(oldest);
   return mark;
 }
 
+export function markRows(rows: Element[], start: number, end: number): Mark {
+  return {
+    position: end,
+    hash: hashRows(rows, end),
+    rows: rows.slice(start, end).map((element) => ({ element, text: rowText(element) })),
+  };
+}
+
 /** Finds how many rows now come before the next page. */
-function findPlace(mark: Mark, rows: Element[]): { position?: number; changed: boolean } {
+export function findPlace(mark: Mark, rows: Element[]): { position?: number; changed: boolean } {
   if (rows.length >= mark.position && hashRows(rows, mark.position) === mark.hash) {
     return { position: mark.position, changed: false };
   }
   // Something moved, so carry on after the last row read that is still here. The text has to
   // match too, because some lists reuse the same elements to show different rows.
-  const places = new Map<string, number[]>();
-  rows.forEach((row, index) => {
-    const text = rowText(row);
-    const same = places.get(text);
-    if (same) same.push(index);
-    else places.set(text, [index]);
-  });
+  const texts = rows.map(rowText);
+  const now = countTexts(texts);
+  const before = countTexts(mark.rows.map((row) => row.text));
+  for (let read = mark.rows.length - 1; read >= 0; read--) {
+    const { text } = mark.rows[read] as { text: string };
+    if (now.get(text) !== 1 || before.get(text) !== 1) continue;
+    // Rows after this one were passed over because their text repeats, but they may follow it still.
+    let index = texts.indexOf(text) + 1;
+    while (++read < mark.rows.length && texts[index] === mark.rows[read]?.text) index++;
+    return { position: index, changed: true };
+  }
   for (const { element, text } of [...mark.rows].reverse()) {
-    const same = places.get(text) ?? [];
-    const index = same.length === 1 ? same[0] : same.find((place) => rows[place] === element);
-    if (index !== undefined) return { position: index + 1, changed: true };
+    const index = rows.indexOf(element);
+    if (index !== -1 && texts[index] === text) return { position: index + 1, changed: true };
   }
   return { changed: true };
+}
+
+function countTexts(texts: string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const text of texts) counts.set(text, (counts.get(text) ?? 0) + 1);
+  return counts;
 }
 
 function rowText(row: Element): string {
@@ -176,7 +209,7 @@ function rowText(row: Element): string {
   return row.textContent?.trim() || textOf(row);
 }
 
-function hashRows(rows: Element[], count: number): number {
+export function hashRows(rows: Element[], count: number): number {
   let hash = 0;
   for (let index = 0; index < count; index++) {
     const text = rowText(rows[index] as Element);
@@ -187,7 +220,7 @@ function hashRows(rows: Element[], count: number): number {
 }
 
 /** Whether the outline could show this list too: on the page, not hidden, secret or behind a dialog. */
-function isReadable(list: Element): boolean {
+export function isReadable(list: Element): boolean {
   if (!list.isConnected) return false;
   const modal = topModal();
   let inFront = !modal;
@@ -206,8 +239,8 @@ function parentOf(element: Element): Element | null {
   return root instanceof ShadowRoot ? root.host : null;
 }
 
-/** Rows in page order. Nested list items are rows too, except inside a table row. */
-function collectRows(list: Element): { header: Element | undefined; rows: Element[] } {
+/** Rows in order. Nested list items are rows too, except inside a table row. */
+export function collectRows(list: Element): ListRows {
   const rows: Element[] = [];
   let header: Element | undefined;
 
@@ -225,7 +258,19 @@ function collectRows(list: Element): { header: Element | undefined; rows: Elemen
     }
   };
   visit(list, false);
-  return { header, rows };
+  return { header, rows: inOrder(rows) };
+}
+
+/** Lists that reuse elements can leave them out of order, so go by the app's own numbers if any. */
+function inOrder(rows: Element[]): Element[] {
+  for (const attribute of ['aria-rowindex', 'aria-posinset']) {
+    if (!rows[0]?.hasAttribute(attribute)) continue;
+    const numbers = new Map(rows.map((row) => [row, Number(row.getAttribute(attribute))]));
+    // Nested lists count from 1 again, so repeated numbers do not give an order.
+    if (new Set(numbers.values()).size < rows.length) continue;
+    return [...rows].sort((a, b) => (numbers.get(a) ?? 0) - (numbers.get(b) ?? 0));
+  }
+  return rows;
 }
 
 function isHeader(row: Element): boolean {
