@@ -89,8 +89,8 @@ interface Box {
 
 interface Line {
   text: string;
-  /** The list or table this row belongs to, if it can be left out to save space. */
-  rowOf?: Element;
+  /** Rows can be left out to save space. */
+  isRow?: boolean;
 }
 
 interface Context {
@@ -128,11 +128,13 @@ export function outline({ maxTokens = 2000 }: OutlineOptions = {}): Outline {
   return { text: shrink(walker.lines, maxTokens), elements: walker.elements };
 }
 
-class Walker {
+export class Walker {
   readonly lines: Line[] = [];
-  readonly elements = new Map<string, Element>();
+  readonly elements: Map<string, Element> = new Map();
   #above = false;
   #below = false;
+  /** Set when describing one match: other matches have their own line, so they are skipped. */
+  #otherUnits?: ReadonlyMap<Element, unknown>;
 
   walkPage(): void {
     const context: Context = {
@@ -141,14 +143,22 @@ class Walker {
       inLabel: false,
       parentHasPointer: false,
     };
-    // Nothing behind a modal dialog can be used, so only the dialog is described.
-    const modal = [...document.querySelectorAll('dialog:modal')].at(-1);
-    this.#visit(modal ?? document.body, context);
+    this.#visit(topModal() ?? document.body, context);
     if (this.#above) this.lines.unshift({ text: '(more content above)' });
     if (this.#below) this.lines.push({ text: '(more content below)' });
   }
 
-  #visit(element: Element, context: Context): void {
+  /** Describes one element on one line, wherever it is on the page. */
+  describe(element: Element, units: ReadonlyMap<Element, unknown>): string {
+    this.#otherUnits = units;
+    const row: string[] = [];
+    const clip = { top: -Infinity, left: -Infinity, right: Infinity, bottom: Infinity };
+    this.#visit(element, { depth: 0, clip, row, inLabel: false, parentHasPointer: false }, true);
+    return row.join(' | ');
+  }
+
+  #visit(element: Element, context: Context, isStart = false): void {
+    if (!isStart && this.#otherUnits?.has(element)) return;
     if (element.getAttribute('aria-hidden') === 'true') return;
     let style: CSSStyleDeclaration | undefined;
     if (!element.checkVisibility()) {
@@ -172,7 +182,8 @@ class Walker {
       element.scrollWidth > element.clientWidth + 1
     ) {
       style = getComputedStyle(element);
-      if (hasBox && style.overflow !== 'visible') inner.clip = intersect(box, context.clip);
+      if (hasBox && style.overflow !== 'visible' && !this.#otherUnits)
+        inner.clip = intersect(box, context.clip);
     }
 
     const role = getAriaRole(element) ?? '';
@@ -212,8 +223,7 @@ class Walker {
     const row: string[] = [];
     this.#visitChildren(element, { ...context, row });
     if (row.length === 0) return;
-    const rowOf = element.parentElement ?? undefined;
-    this.lines.push({ text: `${indent(context.depth)}- ${row.join(' | ')}`, rowOf });
+    this.lines.push({ text: `${indent(context.depth)}- ${row.join(' | ')}`, isRow: true });
   }
 
   #visitGroup(element: Element, role: string, context: Context): void {
@@ -338,8 +348,13 @@ function* childrenOf(element: Element): Generator<Node> {
   }
 }
 
+/** The modal dialog in front, if any. Nothing behind it can be used. */
+export function topModal(): Element | undefined {
+  return [...document.querySelectorAll('dialog:modal')].at(-1);
+}
+
 /** Text that a person would see, without anything secret. */
-function textOf(element: Element): string {
+export function textOf(element: Element): string {
   let text = '';
   for (const node of childrenOf(element)) {
     if (node instanceof Text) text += node.data;
@@ -385,7 +400,7 @@ function intersect(a: Box, b: Box): Box {
 }
 
 /** Drops rows from the end until the outline fits, then cuts whatever is still too long. */
-function shrink(lines: Line[], maxTokens: number): string {
+export function shrink(lines: Line[], maxTokens: number): string {
   const limit = maxTokens * charactersPerToken;
   let length = lines.reduce((sum, line) => sum + line.text.length + 1, 0);
   if (length <= limit) return lines.map((line) => line.text).join('\n');
@@ -395,7 +410,7 @@ function shrink(lines: Line[], maxTokens: number): string {
   const kept = [...lines];
   for (let index = kept.length - 1; index >= 0 && length > limit; index--) {
     const line = kept[index] as Line;
-    if (!line.rowOf) continue;
+    if (!line.isRow) continue;
     length -= line.text.length + 1;
     kept.splice(index, 1);
   }
