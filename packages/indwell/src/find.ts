@@ -72,7 +72,7 @@ export function find(query: string, { limit = 20, maxTokens = 2000 }: FindOption
   const heading =
     total > lines.length ? `${count}, showing the first ${lines.length}:` : `${count}:`;
   const text = shrink(
-    [{ text: heading }, ...lines.map((line) => ({ text: `- ${line}`, isRow: true }))],
+    [{ text: heading }, ...lines.map((line) => ({ text: `- ${line}`, row: document.body }))],
     maxTokens,
   );
   return { text, elements: walker.elements, total };
@@ -154,7 +154,7 @@ function collect(root: Element): Map<Element, string> {
   return raw;
 }
 
-function isRendered(element: Element): boolean {
+export function isRendered(element: Element): boolean {
   return element.checkVisibility() || getComputedStyle(element).display === 'contents';
 }
 

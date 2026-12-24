@@ -73,12 +73,14 @@ const groupRoles = new Map([
 
 /** Printed on one line, and the only things shortened when there are too many. */
 const rowRoles = new Set(['listitem', 'row', 'treeitem']);
+const listSelector =
+  'table, ul, ol, [role="grid"], [role="list"], [role="table"], [role="tree"], [role="treegrid"]';
 const checkedRoles = new Set(['checkbox', 'menuitemcheckbox', 'menuitemradio', 'radio', 'switch']);
 const valueRoles = new Set(['combobox', 'searchbox', 'slider', 'spinbutton', 'textbox']);
 
 const maxNameLength = 120;
 /** Low on purpose, so the estimate is more likely to be over than under. */
-const charactersPerToken = 2.5;
+export const charactersPerToken = 2.5;
 
 interface Box {
   top: number;
@@ -87,10 +89,13 @@ interface Box {
   left: number;
 }
 
+/** Elements that are described on lines of their own. */
+type Units = Pick<ReadonlySet<Element>, 'has'>;
+
 interface Line {
   text: string;
-  /** Rows can be left out to save space. */
-  isRow?: boolean;
+  /** Set on rows, which can be left out to save space. */
+  row?: Element;
 }
 
 interface Context {
@@ -125,7 +130,8 @@ export function outline({ maxTokens = 2000 }: OutlineOptions = {}): Outline {
   } finally {
     endAriaCaches();
   }
-  return { text: shrink(walker.lines, maxTokens), elements: walker.elements };
+  const text = shrink(walker.lines, maxTokens, (row) => walker.listRef(row.parentElement ?? row));
+  return { text, elements: walker.elements };
 }
 
 export class Walker {
@@ -134,7 +140,7 @@ export class Walker {
   #above = false;
   #below = false;
   /** Set when describing one match: other matches have their own line, so they are skipped. */
-  #otherUnits?: ReadonlyMap<Element, unknown>;
+  #otherUnits?: Units;
 
   walkPage(): void {
     const context: Context = {
@@ -149,12 +155,20 @@ export class Walker {
   }
 
   /** Describes one element on one line, wherever it is on the page. */
-  describe(element: Element, units: ReadonlyMap<Element, unknown>): string {
+  describe(element: Element, units: Units): string {
     this.#otherUnits = units;
     const row: string[] = [];
     const clip = { top: -Infinity, left: -Infinity, right: Infinity, bottom: Infinity };
     this.#visit(element, { depth: 0, clip, row, inLabel: false, parentHasPointer: false }, true);
     return row.join(' | ');
+  }
+
+  /** A ref for the list or table around some rows, so the rest of it can be read. */
+  listRef(parent: Element): string {
+    const list = parent.closest(listSelector) ?? parent;
+    const ref = refFor(list, 'list');
+    this.elements.set(ref, list);
+    return `[${ref}]`;
   }
 
   #visit(element: Element, context: Context, isStart = false): void {
@@ -223,7 +237,7 @@ export class Walker {
     const row: string[] = [];
     this.#visitChildren(element, { ...context, row });
     if (row.length === 0) return;
-    this.lines.push({ text: `${indent(context.depth)}- ${row.join(' | ')}`, isRow: true });
+    this.lines.push({ text: `${indent(context.depth)}- ${row.join(' | ')}`, row: element });
   }
 
   #visitGroup(element: Element, role: string, context: Context): void {
@@ -245,29 +259,31 @@ export class Walker {
       text = '';
       if (line) this.#add(line, context);
     };
+    const addCount = (count: number, where: string) => {
+      if (count) this.#add(`(${count} more rows ${where}) ${this.listRef(element)}`, context);
+    };
     let rowsAbove = 0;
     let rowsBelow = 0;
     for (const node of childrenOf(element)) {
       if (node instanceof Text) {
         if (!context.inLabel && !isTextNodeNotRendered(node) && isShown(element)) text += node.data;
       } else if (node instanceof Element) {
-        const isRow = !context.row && /^(LI|TR)$/.test(node.tagName);
-        const box = isRow ? node.getBoundingClientRect() : undefined;
+        const box = !context.row && isRow(node) ? node.getBoundingClientRect() : undefined;
         if (box?.height && box.bottom <= context.clip.top) {
           rowsAbove++;
         } else if (box?.height && box.top >= context.clip.bottom) {
           rowsBelow++;
         } else {
           flush();
-          if (rowsAbove) this.#add(`(${rowsAbove} more rows above)`, context);
+          addCount(rowsAbove, 'above');
           rowsAbove = 0;
           this.#visit(node, context);
         }
       }
     }
     flush();
-    if (rowsAbove) this.#add(`(${rowsAbove} more rows above)`, context);
-    if (rowsBelow) this.#add(`(${rowsBelow} more rows below)`, context);
+    addCount(rowsAbove, 'above');
+    addCount(rowsBelow, 'below');
   }
 
   #addControl(element: Element, role: string, context: Context): void {
@@ -332,6 +348,13 @@ function isClickable(element: Element, startsPointer: boolean): boolean {
   if (startsPointer || element.onclick || element.isContentEditable) return true;
   // A focusable box that holds controls is a scroll area or a widget, not a button.
   return element.tabIndex >= 0 && !element.querySelector('a, button, input, select, textarea');
+}
+
+/** A quick check by tag and role attribute, for skipping or listing many rows at once. */
+export function isRow(element: Element): boolean {
+  if (element.tagName === 'LI' || element.tagName === 'TR') return true;
+  const role = element.getAttribute('role');
+  return role !== null && rowRoles.has(role);
 }
 
 function isShown(element: Element): boolean {
@@ -400,19 +423,30 @@ function intersect(a: Box, b: Box): Box {
 }
 
 /** Drops rows from the end until the outline fits, then cuts whatever is still too long. */
-export function shrink(lines: Line[], maxTokens: number): string {
+export function shrink(
+  lines: Line[],
+  maxTokens: number,
+  listRef?: (row: Element) => string,
+): string {
   const limit = maxTokens * charactersPerToken;
   let length = lines.reduce((sum, line) => sum + line.text.length + 1, 0);
   if (length <= limit) return lines.map((line) => line.text).join('\n');
 
-  const notice = '(outline shortened: some rows or items are not shown)';
+  let notice = '(outline shortened: some rows or items are not shown)';
   length += notice.length + 1;
+  const lists = new Set<string>();
   const kept = [...lines];
   for (let index = kept.length - 1; index >= 0 && length > limit; index--) {
     const line = kept[index] as Line;
-    if (!line.isRow) continue;
+    if (!line.row) continue;
     length -= line.text.length + 1;
     kept.splice(index, 1);
+    const ref = listRef?.(line.row);
+    if (!ref || lists.has(ref)) continue;
+    lists.add(ref);
+    const longer = `(outline shortened: rows are left out of ${[...lists].join(', ')})`;
+    length += longer.length - notice.length;
+    notice = longer;
   }
   while (kept.length > 0 && length > limit) length -= (kept.pop() as Line).text.length + 1;
   return [...kept.map((line) => line.text), notice].join('\n');

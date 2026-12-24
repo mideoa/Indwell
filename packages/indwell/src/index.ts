@@ -1,2 +1,3 @@
 export { type FindOptions, type Found, find } from './find';
 export { type Outline, type OutlineOptions, outline } from './outline';
+export { type ReadRowsOptions, type Rows, readRows } from './rows';

@@ -97,13 +97,13 @@ test('rows are one line each, and rows out of view are counted', () => {
   box.style.height = `${height * 5}px`;
   box.scrollTop = height * 10;
   expect(numbered(outline().text).split('\n')).toEqual([
-    '- (10 more rows above)',
-    '- Item 10 | button "Edit" [e1]',
-    '- Item 11 | button "Edit" [e2]',
-    '- Item 12 | button "Edit" [e3]',
-    '- Item 13 | button "Edit" [e4]',
-    '- Item 14 | button "Edit" [e5]',
-    '- (35 more rows below)',
+    '- (10 more rows above) [e1]',
+    '- Item 10 | button "Edit" [e2]',
+    '- Item 11 | button "Edit" [e3]',
+    '- Item 12 | button "Edit" [e4]',
+    '- Item 13 | button "Edit" [e5]',
+    '- Item 14 | button "Edit" [e6]',
+    '- (35 more rows below) [e7]',
   ]);
 });
 
