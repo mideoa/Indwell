@@ -1,0 +1,27 @@
+{
+  "name": "indwell-workspace",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "check": "turbo run lint check-types",
+    "check-types": "turbo run check-types",
+    "lint": "biome check .",
+    "fix": "biome check . --write"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.26.0"
+    }
+  },
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "turbo": "^2.11.17"
+  }
+}

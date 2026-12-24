@@ -1,0 +1,33 @@
+{
+  "name": "indwell",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Let people, scripts and AI models operate your web app from inside the page.",
+  "license": "Apache-2.0",
+  "author": "David Midé",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "check-types": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/core": "^0.18.5",
+    "@repo/typescript-config": "workspace:*",
+    "publint": "^0.3.25",
+    "tsdown": "^0.23.11",
+    "typescript": "^7.1.2"
+  }
+}
