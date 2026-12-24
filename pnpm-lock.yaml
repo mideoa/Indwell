@@ -192,6 +192,27 @@ importers:
         specifier: ^2.11.17
         version: 2.11.17
 
+  apps/demo:
+    devDependencies:
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../../packages/typescript-config
+      '@repo/vitest-config':
+        specifier: workspace:*
+        version: link:../../packages/vitest-config
+      '@types/node':
+        specifier: ^24.19.5
+        version: 24.19.5
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vite:
+        specifier: ^8.4.5
+        version: 8.4.5(@types/node@24.19.5)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.5(@types/node@24.19.5))
+
   packages/indwell:
     devDependencies:
       '@arethetypeswrong/core':
@@ -200,15 +221,12 @@ importers:
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
+      '@repo/vitest-config':
+        specifier: workspace:*
+        version: link:../vitest-config
       '@types/node':
         specifier: ^24.19.5
         version: 24.19.5
-      '@vitest/browser-playwright':
-        specifier: ^5.1.2
-        version: 5.1.2(playwright@1.66.1)(vite@8.4.5(@types/node@24.19.5))(vitest@5.1.2)
-      playwright:
-        specifier: ^1.66.1
-        version: 1.66.1
       publint:
         specifier: ^0.3.25
         version: 0.3.25
@@ -223,6 +241,27 @@ importers:
         version: 5.1.2(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.5(@types/node@24.19.5))
 
   packages/typescript-config: {}
+
+  packages/vitest-config:
+    devDependencies:
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      '@types/node':
+        specifier: ^24.19.5
+        version: 24.19.5
+      '@vitest/browser-playwright':
+        specifier: ^5.1.2
+        version: 5.1.2(playwright@1.66.1)(vite@8.4.5(@types/node@24.19.5))(vitest@5.1.2)
+      playwright:
+        specifier: ^1.66.1
+        version: 1.66.1
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.5(@types/node@24.19.5))
 
 packages:
 

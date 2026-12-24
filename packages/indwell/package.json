@@ -28,9 +28,8 @@
   "devDependencies": {
     "@arethetypeswrong/core": "^0.18.5",
     "@repo/typescript-config": "workspace:*",
+    "@repo/vitest-config": "workspace:*",
     "@types/node": "^24.19.5",
-    "@vitest/browser-playwright": "^5.1.2",
-    "playwright": "^1.66.1",
     "publint": "^0.3.25",
     "tsdown": "^0.23.11",
     "typescript": "^7.1.2",

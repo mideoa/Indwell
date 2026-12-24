@@ -1,0 +1,4 @@
+{
+  "extends": "@repo/typescript-config/browser-app.json",
+  "include": ["src", "tests", "*.config.ts"]
+}

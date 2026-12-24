@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nexora</title>
+    <link rel="icon" href="data:," />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <strong class="brand">Nexora</strong>
+        <div class="topbar-actions">
+          <button type="button" class="ghost" id="notifications-button" popovertarget="notifications">
+            Notifications
+          </button>
+          <div id="notifications" popover>
+            <h2>Notifications</h2>
+            <ul>
+              <li>Cobalt Legal requested a payment.</li>
+              <li>Your April statement is ready.</li>
+            </ul>
+          </div>
+          <a class="button primary" href="#/payments">Move money</a>
+        </div>
+      </header>
+
+      <nav class="sidebar" aria-label="Main">
+        <a href="#/home">Home</a>
+        <a href="#/tasks">Tasks <span class="badge" id="task-badge"></span></a>
+        <a href="#/transactions">Transactions</a>
+        <a href="#/payments">Payments</a>
+        <a href="#/cards">Cards</a>
+        <a href="#/settings">Settings</a>
+      </nav>
+
+      <main>
+        <section data-view="home" aria-labelledby="home-title">
+          <h1 id="home-title">Welcome back</h1>
+          <p class="muted">Here's what's happening with your account.</p>
+          <div class="grid">
+            <article class="card">
+              <h2>Balance</h2>
+              <p class="figure" id="balance"></p>
+              <svg viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="Balance over the last 30 days">
+                <path
+                  d="M0,65 C30,60 45,48 75,42 C105,36 115,52 150,44 C180,38 200,22 230,18 C255,14 275,22 300,16"
+                />
+              </svg>
+            </article>
+            <article class="card">
+              <h2>Accounts</h2>
+              <dl class="pairs">
+                <dt>Credit</dt>
+                <dd>$98,125.50</dd>
+                <dt>Treasury</dt>
+                <dd>$6,750,200.00</dd>
+                <dt>Operations</dt>
+                <dd>$1,601,864.82</dd>
+              </dl>
+            </article>
+          </div>
+          <article class="card">
+            <div class="row">
+              <h2>Recent transactions</h2>
+              <a href="#/transactions">View all</a>
+            </div>
+            <table aria-label="Recent transactions">
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Description</th>
+                  <th scope="col" class="number">Amount</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody id="recent"></tbody>
+            </table>
+          </article>
+        </section>
+
+        <section data-view="tasks" aria-labelledby="tasks-title" hidden>
+          <h1 id="tasks-title">Tasks</h1>
+          <p class="muted" id="task-summary"></p>
+          <form class="inline" id="task-form">
+            <label>New task <input name="text" required autocomplete="off" /></label>
+            <button type="submit" class="primary">Add task</button>
+          </form>
+          <ul class="list" id="tasks"></ul>
+          <p class="empty" id="tasks-empty" hidden>No tasks yet.</p>
+        </section>
+
+        <section data-view="transactions" aria-labelledby="transactions-title" hidden>
+          <h1 id="transactions-title">Transactions</h1>
+          <search><form class="inline" id="filters">
+            <label>Search <input type="search" name="query" autocomplete="off" /></label>
+            <label>
+              Status
+              <select name="status">
+                <option value="">All</option>
+                <option>Pending</option>
+                <option>Completed</option>
+                <option>Failed</option>
+              </select>
+            </label>
+          </form></search>
+          <p class="muted" id="transaction-count" role="status"></p>
+          <div class="card">
+            <table aria-label="All transactions">
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Description</th>
+                  <th scope="col">Category</th>
+                  <th scope="col" class="number">Amount</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="transactions"></tbody>
+            </table>
+            <p class="empty" id="transactions-empty" hidden>No transactions match.</p>
+          </div>
+        </section>
+
+        <section data-view="payments" aria-labelledby="payments-title" hidden>
+          <h1 id="payments-title">Payments</h1>
+          <form class="card stack" id="payment-form">
+            <label>
+              Recipient
+              <select name="recipient" required>
+                <option value="">Choose a recipient</option>
+              </select>
+            </label>
+            <label>
+              Amount (USD)
+              <input name="amount" type="number" min="0.01" max="1000000" step="0.01" required />
+            </label>
+            <fieldset>
+              <legend>Speed</legend>
+              <label class="check"><input type="radio" name="speed" value="standard" checked /> Standard</label>
+              <label class="check"><input type="radio" name="speed" value="same-day" /> Same day</label>
+            </fieldset>
+            <label>Memo <textarea name="memo" rows="2"></textarea></label>
+            <button type="submit" class="primary">Send payment</button>
+          </form>
+          <h2>Sent payments</h2>
+          <ul class="list" id="payments"></ul>
+          <p class="empty" id="payments-empty">No payments sent yet.</p>
+        </section>
+
+        <section data-view="cards" aria-labelledby="cards-title" hidden>
+          <div class="row">
+            <h1 id="cards-title">Cards</h1>
+            <button type="button" class="primary" id="add-card">Add card</button>
+          </div>
+          <ul class="grid plain" id="cards"></ul>
+        </section>
+
+        <section data-view="settings" aria-labelledby="settings-title" hidden>
+          <h1 id="settings-title">Settings</h1>
+          <form class="card stack" id="profile-form">
+            <h2>Profile</h2>
+            <label>Display name <input name="displayName" required autocomplete="off" /></label>
+            <label class="check"><input type="checkbox" name="emailAlerts" /> Email alerts</label>
+            <label class="check"><input type="checkbox" name="weeklySummary" /> Weekly summary</label>
+            <button type="submit" class="primary">Save profile</button>
+          </form>
+          <form class="card stack" id="password-form">
+            <h2>Password</h2>
+            <label>
+              Current password
+              <input type="password" name="current" required autocomplete="current-password" />
+            </label>
+            <label>
+              New password
+              <input type="password" name="next" required minlength="8" autocomplete="new-password" />
+            </label>
+            <button type="submit" class="primary">Change password</button>
+          </form>
+          <div class="card stack">
+            <h2>Delete account</h2>
+            <p class="muted">This closes the account and can't be undone.</p>
+            <button type="button" class="danger" id="delete-account">Delete account</button>
+          </div>
+        </section>
+      </main>
+
+      <p class="toast" id="toast" role="status"></p>
+
+      <dialog id="edit-dialog" aria-labelledby="edit-title">
+        <form method="dialog" class="stack">
+          <h2 id="edit-title">Edit transaction</h2>
+          <p class="muted" id="edit-summary"></p>
+          <label>Category <select name="category"></select></label>
+          <label>Note <input name="note" autocomplete="off" /></label>
+          <div class="actions">
+            <button type="button" data-cancel>Cancel</button>
+            <button type="submit" value="save" class="primary">Save changes</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="card-dialog" aria-labelledby="card-title">
+        <form method="dialog" class="stack">
+          <h2 id="card-title">Add card</h2>
+          <label>Card name <input name="name" required autocomplete="off" /></label>
+          <label>
+            Card number
+            <input name="number" required inputmode="numeric" autocomplete="cc-number" pattern="[0-9 ]{12,23}" />
+          </label>
+          <label>
+            Security code
+            <input name="code" required inputmode="numeric" autocomplete="cc-csc" pattern="[0-9]{3,4}" />
+          </label>
+          <div class="actions">
+            <button type="button" data-cancel>Cancel</button>
+            <button type="submit" value="save" class="primary">Save card</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="confirm-dialog" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+        <form method="dialog" class="stack">
+          <h2 id="confirm-title">Confirm</h2>
+          <p id="confirm-text"></p>
+          <div class="actions">
+            <button type="button" data-cancel>Cancel</button>
+            <button type="submit" value="confirm" class="primary" id="confirm-button"></button>
+          </div>
+        </form>
+      </dialog>
+
+      <template id="task-template">
+        <li>
+          <label class="check"><input type="checkbox" /> <span>Task</span></label>
+          <button type="button" class="ghost">Delete</button>
+        </li>
+      </template>
+      <template id="recent-template">
+        <tr>
+          <td data-field="date"></td>
+          <td data-field="description"></td>
+          <td data-field="amount" class="number"></td>
+          <td data-field="status"></td>
+        </tr>
+      </template>
+      <template id="transaction-template">
+        <tr>
+          <td data-field="date"></td>
+          <td data-field="description"></td>
+          <td data-field="category"></td>
+          <td data-field="amount" class="number"></td>
+          <td data-field="status"></td>
+          <td><button type="button" class="ghost">Edit</button></td>
+        </tr>
+      </template>
+      <template id="card-template">
+        <li class="card stack">
+          <h2>Card</h2>
+          <p class="muted"></p>
+          <!-- biome-ignore lint/a11y/useAriaPropsForRole: a native checkbox already reports whether it is checked -->
+          <label class="check"><input type="checkbox" role="switch" /> Frozen</label>
+          <label>
+            Monthly limit <output></output>
+            <input type="range" min="0" max="10000" step="500" />
+          </label>
+        </li>
+      </template>
+    </div>
+
+    <div id="deleted" class="deleted" hidden>
+      <h1>Account deleted</h1>
+      <p class="muted">This is a demo, so you can start again.</p>
+      <button type="button" class="primary" id="restart">Restart demo</button>
+    </div>
+  </body>
+</html>
