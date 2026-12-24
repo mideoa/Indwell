@@ -169,3 +169,15 @@ test('a page that is too long loses rows before anything else', () => {
   expect(text).toContain('button "Save"');
   expect(text).toContain('outline shortened');
 });
+
+test('buttons inside something clickable keep their own refs', () => {
+  const text = read(`<div onclick="1"><b>Card</b><button>Pay</button></div>
+    <ul><li style="cursor: pointer">Ann <button>Edit</button></li><li onclick="1">Bo</li></ul>`);
+  expect(text.split('\n')).toEqual([
+    '- clickable [e1]',
+    '  - Card',
+    '  - button "Pay" [e2]',
+    '- clickable [e3] | Ann | button "Edit" [e4]',
+    '- clickable [e5] | Bo',
+  ]);
+});

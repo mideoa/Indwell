@@ -2,9 +2,10 @@ import { isRendered } from './find';
 import { charactersPerToken, isRow, textOf, topModal, Walker } from './outline';
 import { beginAriaCaches, endAriaCaches } from './playwright/role-utils';
 import { isSecret } from './secret';
+import { appTotal, headerRows, isHeader, numberOf } from './total';
 
 export interface ReadRowsOptions {
-  /** The number of the first row to read. Defaults to 1. */
+  /** The number of the first row to read. Defaults to the first one loaded. */
   from?: number;
   /** The `next` of an earlier page, to carry on after it even if rows have moved. Beats `from`. */
   after?: string;
@@ -17,8 +18,13 @@ export interface Rows {
   text: string;
   /** The element behind each ref in the text. */
   elements: Map<string, Element>;
-  /** How many rows are in the list now, not counting its header. */
+  /**
+   * How many rows the list has, not counting its header. This includes rows that are not loaded
+   * if the app says how many there are, with `aria-rowcount` or `aria-setsize`.
+   */
   total: number;
+  /** How many rows are on the page now. */
+  loaded: number;
   /** Pass this as `after` to read the next page. Undefined when there is nothing to carry on to. */
   next: string | undefined;
   /** Whether earlier rows were added, removed or changed since the page that `after` came from. */
@@ -28,6 +34,10 @@ export interface Rows {
 export interface ListRows {
   header: Element | undefined;
   rows: Element[];
+  /** How many rows come before the loaded ones, if the app numbers its rows. */
+  offset: number;
+  /** How many rows there are, or how many are loaded if the app does not say. */
+  total: number;
 }
 
 /** Where a page ended, and enough about its rows to find that place again. */
@@ -45,59 +55,67 @@ const maxMarks = 20;
 let nextMark = 1;
 
 /** Kept free for the lines that say which rows these are. */
-const reservedCharacters = 170;
+const reservedCharacters = 240;
 
 /**
  * Reads the rows of a list or table a page at a time, without scrolling.
  * To read on, pass `next` as `after`. It follows the rows themselves, not their numbers.
+ * Rows that load on scrolling are read with `scrollRows`.
  */
 export function readRows(
   list: Element,
   { from = 1, after, maxTokens = 2000 }: ReadRowsOptions = {},
 ): Rows {
   const elements = new Map<string, Element>();
-  const empty = { elements, next: undefined, changed: false };
-  if (!isReadable(list)) return { ...empty, text: 'This list cannot be read now.', total: 0 };
+  const none = { elements, next: undefined, changed: false, total: 0, loaded: 0 };
+  if (!isReadable(list)) return { ...none, text: 'This list cannot be read now.' };
 
-  const { header, rows } = collectRows(list);
-  const total = rows.length;
-  let start = Math.max(1, Math.floor(from) || 1);
+  const found = collectRows(list);
+  const { rows, offset, total } = found;
+  const loaded = rows.length;
+  const empty = { ...none, total, loaded };
+  let start = (Math.floor(from) || 1) - offset;
+  if (from <= 1 || Number.isNaN(from)) start = 1;
   let changed = false;
   if (after !== undefined) {
     const mark = marks.get(list)?.get(after);
-    if (!mark) return { ...empty, text: `Unknown place "${after}". Read from row 1.`, total };
+    if (!mark) return { ...empty, text: `Unknown place "${after}". Read from row 1.` };
     const place = findPlace(mark, rows);
     changed = place.changed;
     if (place.position === undefined) {
       const text =
         'The list changed and the rows on the last page are gone. ' +
-        `Read again from row 1, or from row ${mark.position + 1} to carry on by number.`;
-      return { ...empty, text, total, changed };
+        `Read again from row 1, or from row ${mark.position + 1 + offset} to carry on by number.`;
+      return { ...empty, text, changed };
     }
     start = place.position + 1;
   }
   const notice = changed
     ? '(The list changed since the last page. Earlier rows may be new or different.)'
     : undefined;
-  if (start > total) {
-    let text = total === 0 ? 'No rows.' : `No row ${start}. The last row is ${total}.`;
+  if (start < 1 || start > loaded) {
+    const row = start + offset;
+    let text = `No row ${row}. The last row is ${total}.`;
+    if (loaded === 0) text = total === 0 ? 'No rows.' : `None of the ${total} rows are loaded.`;
+    else if (row <= total) {
+      text = `Row ${row} is not loaded. Rows ${offset + 1}-${offset + loaded} are. Scroll to load more.`;
+    }
     if (notice) text += `\n${notice}`;
-    return { ...empty, text, total, changed };
+    return { ...empty, text, changed };
   }
-  return { ...readPage(list, { header, rows }, start, maxTokens, notice), changed };
+  return { ...readPage(list, found, start, maxTokens, notice), changed };
 }
 
 /** Describes rows from `start` until the page is full or `end` is reached. */
 export function readPage(
   list: Element,
-  { header, rows }: ListRows,
+  { header, rows, offset, total }: ListRows,
   start: number,
   maxTokens: number,
   notice?: string,
   end: number = rows.length,
 ): Omit<Rows, 'changed'> {
   const elements = new Map<string, Element>();
-  const total = rows.length;
   const units = new Set([...rows, ...(header ? [header] : [])]);
   const lines: string[] = [];
   let left = Math.max(0, maxTokens * charactersPerToken - reservedCharacters);
@@ -139,13 +157,17 @@ export function readPage(
 
   const last = next - 1;
   if (notice) lines.unshift(notice);
-  lines.unshift(
-    start === last ? `Row ${start} of ${total}:` : `Rows ${start}-${last} of ${total}:`,
-  );
-  if (last === end) return { text: lines.join('\n'), elements, total, next: undefined };
-  const mark = addMark(list, rows, start - 1, last);
-  lines.push(`(${end - last} more, after ${mark})`);
-  return { text: lines.join('\n'), elements, total, next: mark };
+  const range =
+    start === last ? `Row ${start + offset}` : `Rows ${start + offset}-${last + offset}`;
+  lines.unshift(`${range} of ${total}:`);
+  let mark: string | undefined;
+  if (last < end) {
+    mark = addMark(list, rows, start - 1, last);
+    lines.push(`(${end - last} more, after ${mark})`);
+  }
+  const notLoaded = total - offset - rows.length;
+  if (notLoaded > 0) lines.push(`(${notLoaded} more not loaded, scroll to load them)`);
+  return { text: lines.join('\n'), elements, total, loaded: rows.length, next: mark };
 }
 
 function addMark(list: Element, rows: Element[], start: number, end: number): string {
@@ -258,7 +280,59 @@ export function collectRows(list: Element): ListRows {
     }
   };
   visit(list, false);
-  return { header, rows: inOrder(rows) };
+  if (rows.length === 0 && !header) return { ...plainRows(list), offset: 0 };
+  return { header, ...numbered(list, header, inOrder(rows)) };
+}
+
+/**
+ * Finds rows in a list made of plain elements, which nothing marks as rows. They are the things
+ * stacked on top of each other, inside whatever element fills the scroll area.
+ */
+function plainRows(list: Element): Omit<ListRows, 'offset'> {
+  let header: Element | undefined;
+  let parent = list;
+  while (!isSecret(parent)) {
+    const hasOwnText = [...parent.childNodes].some(
+      (node) => node instanceof Text && node.data.trim(),
+    );
+    if (hasOwnText) break;
+    const children = [...(parent.shadowRoot ?? parent).children].filter(
+      (child) => child.getAttribute('aria-hidden') !== 'true' && isRendered(child),
+    );
+    const boxes = children.map((child) => child.getBoundingClientRect());
+    const height = boxes.reduce((sum, box) => sum + box.height, 0);
+    const main = boxes.findIndex((box) => box.height > height * 0.9);
+    const inner = children[main];
+    if (inner && inner.children.length > 0) {
+      // Anything next to it is small, such as a header that stays in place while the rows scroll.
+      if (main > 0) header = children[main - 1];
+      parent = inner;
+      continue;
+    }
+    const isStacked = new Set(boxes.map((box) => Math.round(box.top))).size > 1;
+    if (isStacked) return { header, rows: children, total: children.length };
+    break;
+  }
+  return { header: undefined, rows: [], total: 0 };
+}
+
+/** Works out where the loaded rows are in the whole list, from the numbers the app gives. */
+function numbered(
+  list: Element,
+  header: Element | undefined,
+  rows: Element[],
+): Omit<ListRows, 'header'> {
+  const loaded = rows.length;
+  const isTable = rows[0]?.hasAttribute('aria-rowindex');
+  const attribute = isTable ? 'aria-rowindex' : 'aria-posinset';
+  const first = numberOf(rows[0], attribute);
+  const last = numberOf(rows[loaded - 1], attribute);
+  // Nested lists and rows pinned in place leave gaps, and then the numbers cannot be used.
+  const isRun = first !== undefined && last === first + loaded - 1;
+  const before = isRun ? first - 1 - (isTable ? headerRows(rows[0], header) : 0) : 0;
+  const offset = Math.max(0, before);
+  const total = Math.max(appTotal(list, rows[0], header) ?? 0, offset + loaded);
+  return { rows, offset, total };
 }
 
 /** Lists that reuse elements can leave them out of order, so go by the app's own numbers if any. */
@@ -271,13 +345,4 @@ function inOrder(rows: Element[]): Element[] {
     return [...rows].sort((a, b) => (numbers.get(a) ?? 0) - (numbers.get(b) ?? 0));
   }
   return rows;
-}
-
-function isHeader(row: Element): boolean {
-  if (row.parentElement?.tagName === 'THEAD') return true;
-  const cells = [...row.children];
-  return (
-    cells.length > 0 &&
-    cells.every((cell) => cell.tagName === 'TH' || cell.getAttribute('role') === 'columnheader')
-  );
 }

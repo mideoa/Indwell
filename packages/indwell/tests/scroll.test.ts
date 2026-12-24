@@ -205,3 +205,15 @@ test('a list hidden or removed while waiting is not read', async () => {
     expect(result.text).toBe('This list cannot be read now.');
   }
 });
+
+test('a list that stops early says more rows should be coming', async () => {
+  virtual(200);
+  for (const row of document.querySelectorAll('li')) row.setAttribute('aria-setsize', '500');
+  find('#box').scrollTop = 200 * 20;
+  await expect.poll(() => find('#list').textContent).toContain('Row 200');
+  const { text, total } = await scrollRows(find('#list'), { timeout: 100 });
+  expect(total).toBe(500);
+  expect(text).toBe(
+    'No more rows loaded below. The app says there are 300 more, so they may still be on their way.',
+  );
+});

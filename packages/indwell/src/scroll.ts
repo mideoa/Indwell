@@ -34,6 +34,7 @@ export async function scrollRows(
     text: 'This list cannot be read now.',
     elements: new Map(),
     total: 0,
+    loaded: 0,
     next: undefined,
     changed: false,
   };
@@ -45,7 +46,7 @@ export async function scrollRows(
   const before = ordered(collectRows(list).rows);
   const mark = markRows(before, 0, before.length);
   // Keeping the last row in view means lists that drop rows still overlap with what was read.
-  (before.at(-1) ?? list).scrollIntoView({
+  boxOf(before.at(-1) ?? list).scrollIntoView({
     block: isDown ? 'start' : 'end',
     inline: 'nearest',
     behavior: 'instant',
@@ -72,14 +73,24 @@ export async function scrollRows(
     !(hasNew && steady >= steadyChecks && list.getAttribute('aria-busy') !== 'true')
   );
 
-  const total = now.rows.length;
+  const { total, offset } = now;
+  const loaded = now.rows.length;
   if (!hasNew) {
-    const text = `No more rows loaded ${isDown ? 'below' : 'above'}.`;
-    return { ...unreadable, text, total };
+    const left = isDown ? total - offset - loaded : offset;
+    let text = `No more rows loaded ${isDown ? 'below' : 'above'}.`;
+    if (left > 0)
+      text += ` The app says there are ${left} more, so they may still be on their way.`;
+    return { ...unreadable, text, total, loaded };
   }
   const missed = known === undefined;
   const notice = missed ? '(Some rows before or after these may have been missed.)' : undefined;
   // Going up, stop where the rows that were already loaded begin.
-  const [start, end] = isDown ? [(known ?? 0) + 1, total] : [1, total - (known ?? 0)];
+  const [start, end] = isDown ? [(known ?? 0) + 1, loaded] : [1, loaded - (known ?? 0)];
   return { ...readPage(list, now, start, maxTokens, notice, end), changed: missed };
+}
+
+/** Some grids put cells in rows that have no size of their own, and those cannot be scrolled to. */
+function boxOf(row: Element): Element {
+  if (row.getBoundingClientRect().height > 0) return row;
+  return [...row.children].find((cell) => cell.getBoundingClientRect().height > 0) ?? row;
 }

@@ -1,3 +1,21 @@
 import { browserTests } from '@repo/vitest-config';
+import { defineConfig, mergeConfig, type ViteUserConfig } from 'vitest/config';
 
-export default browserTests;
+const config: ViteUserConfig = mergeConfig(
+  browserTests,
+  defineConfig({
+    // Prepared before the tests start, because finding these midway would reload the page.
+    optimizeDeps: {
+      include: [
+        '@tanstack/react-virtual',
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react-window',
+        'react/jsx-dev-runtime',
+      ],
+    },
+  }),
+);
+
+export default config;

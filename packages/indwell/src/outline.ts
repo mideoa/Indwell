@@ -11,6 +11,7 @@ import {
   isTextNodeNotRendered,
 } from './playwright/role-utils';
 import { isSecret } from './secret';
+import { appTotal, isHeader } from './total';
 
 export interface OutlineOptions {
   /** The most tokens to use, estimated from the text's length. Defaults to 2,000. */
@@ -75,6 +76,7 @@ const groupRoles = new Map([
 const rowRoles = new Set(['listitem', 'row', 'treeitem']);
 const listSelector =
   'table, ul, ol, [role="grid"], [role="list"], [role="table"], [role="tree"], [role="treegrid"]';
+const controlTags = 'a, button, input, select, textarea';
 const checkedRoles = new Set(['checkbox', 'menuitemcheckbox', 'menuitemradio', 'radio', 'switch']);
 const valueRoles = new Set(['combobox', 'searchbox', 'slider', 'spinbutton', 'textbox']);
 
@@ -107,6 +109,8 @@ interface Context {
   /** Set inside a label, whose text is already its control's name. */
   inLabel: boolean;
   parentHasPointer: boolean;
+  /** Set for a row that can be clicked, as well as anything inside it. */
+  rowRef?: string;
 }
 
 let nextRef = 1;
@@ -139,6 +143,7 @@ export class Walker {
   readonly elements: Map<string, Element> = new Map();
   #above = false;
   #below = false;
+  #listRefs = 0;
   /** Set when describing one match: other matches have their own line, so they are skipped. */
   #otherUnits?: Units;
 
@@ -166,9 +171,8 @@ export class Walker {
   /** A ref for the list or table around some rows, so the rest of it can be read. */
   listRef(parent: Element): string {
     const list = parent.closest(listSelector) ?? parent;
-    const ref = refFor(list, 'list');
-    this.elements.set(ref, list);
-    return `[${ref}]`;
+    this.#listRefs++;
+    return this.#refTo(list, 'list');
   }
 
   #visit(element: Element, context: Context, isStart = false): void {
@@ -214,8 +218,20 @@ export class Walker {
     style ??= getComputedStyle(element);
     const hasPointer = style.cursor === 'pointer';
     if (isClickable(element, hasPointer && !context.parentHasPointer) && isShown(element)) {
-      this.#addControl(element, 'clickable', inner);
-      return;
+      if (!rowRoles.has(role) && !element.querySelector(controlTags)) {
+        this.#addControl(element, 'clickable', inner);
+        return;
+      }
+      // There is more inside than one name can say, such as other buttons, so describe that too.
+      if (!isSecret(element)) {
+        const ref = this.#refTo(element, `clickable ${shorten(clean(textOf(element)))}`);
+        if (rowRoles.has(role) && !context.row) {
+          inner.rowRef = ref;
+        } else {
+          this.#add(`clickable ${ref}`, inner);
+          if (!context.row) inner.depth++;
+        }
+      }
     }
     inner.parentHasPointer = hasPointer;
     if (isSecret(element)) {
@@ -224,6 +240,7 @@ export class Walker {
     }
     if (element instanceof HTMLLabelElement && element.control) inner.inLabel = true;
 
+    const listRefs = this.#listRefs;
     if (rowRoles.has(role) && !context.row) {
       this.#visitRow(element, inner);
     } else if (groupRoles.has(role) && !context.row) {
@@ -231,11 +248,15 @@ export class Walker {
     } else {
       this.#visitChildren(element, inner);
     }
+    // Lists made of plain elements have no rows to count, but they can still be read by this ref.
+    const isFullList = this.#listRefs === listRefs && !context.row && scrollsDown(element, style);
+    if (isFullList) this.#add(`(more in this scroll box) ${this.listRef(element)}`, context);
   }
 
   #visitRow(element: Element, context: Context): void {
-    const row: string[] = [];
-    this.#visitChildren(element, { ...context, row });
+    const { rowRef, ...inner } = context;
+    const row: string[] = rowRef ? [`clickable ${rowRef}`] : [];
+    this.#visitChildren(element, { ...inner, row });
     if (row.length === 0) return;
     this.lines.push({ text: `${indent(context.depth)}- ${row.join(' | ')}`, row: element });
   }
@@ -259,6 +280,8 @@ export class Walker {
       text = '';
       if (line) this.#add(line, context);
     };
+    let firstRow: Element | undefined;
+    let rowCount = 0;
     const addCount = (count: number, where: string) => {
       if (count) this.#add(`(${count} more rows ${where}) ${this.listRef(element)}`, context);
     };
@@ -269,6 +292,10 @@ export class Walker {
         if (!context.inLabel && !isTextNodeNotRendered(node) && isShown(element)) text += node.data;
       } else if (node instanceof Element) {
         const box = !context.row && isRow(node) ? node.getBoundingClientRect() : undefined;
+        if (box) {
+          firstRow ??= node;
+          rowCount++;
+        }
         if (box?.height && box.bottom <= context.clip.top) {
           rowsAbove++;
         } else if (box?.height && box.top >= context.clip.bottom) {
@@ -283,7 +310,13 @@ export class Walker {
     }
     flush();
     addCount(rowsAbove, 'above');
-    addCount(rowsBelow, 'below');
+    const total = firstRow && !this.#otherUnits ? totalAround(firstRow, rowCount) : 0;
+    if (total > rowCount) {
+      const below = rowsBelow ? `${rowsBelow} more rows below, ` : 'rows: ';
+      this.#add(`(${below}${total} in total) ${this.listRef(element)}`, context);
+    } else {
+      addCount(rowsBelow, 'below');
+    }
   }
 
   #addControl(element: Element, role: string, context: Context): void {
@@ -297,10 +330,14 @@ export class Walker {
     if (name) parts.push(quote(name));
     if (valueRoles.has(role)) parts.push(...describeValue(element, secret));
     parts.push(...describeState(element, role));
-    const ref = refFor(element, `${role} ${name}`);
-    this.elements.set(ref, element);
-    parts.push(`[${ref}]`);
+    parts.push(this.#refTo(element, `${role} ${name}`));
     this.#add(parts.join(' '), context);
+  }
+
+  #refTo(element: Element, identity: string): string {
+    const ref = refFor(element, identity);
+    this.elements.set(ref, element);
+    return `[${ref}]`;
   }
 
   #add(text: string, context: Context): void {
@@ -345,9 +382,26 @@ function describeState(element: Element, role: string): string[] {
 function isClickable(element: Element, startsPointer: boolean): boolean {
   if (element === document.body || !(element instanceof HTMLElement)) return false;
   if (element instanceof HTMLLabelElement) return false;
-  if (startsPointer || element.onclick || element.isContentEditable) return true;
+  if (element.onclick && !isReactRoot(element)) return true;
+  if (startsPointer || element.isContentEditable) return true;
   // A focusable box that holds controls is a scroll area or a widget, not a button.
-  return element.tabIndex >= 0 && !element.querySelector('a, button, input, select, textarea');
+  return element.tabIndex >= 0 && !element.querySelector(controlTags);
+}
+
+/** React puts an empty click handler on the element it draws an app into, which is not a button. */
+function isReactRoot(element: Element): boolean {
+  return Object.keys(element).some((key) => /^(__reactContainer|_reactListening)/.test(key));
+}
+
+/** The app's own total for the list a row is in. Zero if unknown, or if the row is only a header. */
+function totalAround(row: Element, siblings: number): number {
+  if (!isHeader(row)) {
+    const header = row
+      .closest('[aria-rowcount]')
+      ?.querySelector('thead tr, [role="row"]:has([role="columnheader"])');
+    return appTotal(row, row, header ?? undefined) ?? 0;
+  }
+  return siblings > 1 ? (appTotal(row, row, row) ?? 0) : 0;
 }
 
 /** A quick check by tag and role attribute, for skipping or listing many rows at once. */
@@ -355,6 +409,11 @@ export function isRow(element: Element): boolean {
   if (element.tagName === 'LI' || element.tagName === 'TR') return true;
   const role = element.getAttribute('role');
   return role !== null && rowRoles.has(role);
+}
+
+function scrollsDown(element: Element, style: CSSStyleDeclaration): boolean {
+  if (element === document.body || element.scrollHeight <= element.clientHeight + 1) return false;
+  return style.overflowY === 'auto' || style.overflowY === 'scroll';
 }
 
 function isShown(element: Element): boolean {

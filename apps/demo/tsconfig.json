@@ -1,4 +1,5 @@
 {
   "extends": "@repo/typescript-config/browser-app.json",
+  "compilerOptions": { "jsx": "react-jsx" },
   "include": ["src", "tests", "timing", "*.config.ts"]
 }

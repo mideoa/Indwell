@@ -284,3 +284,69 @@ test('reading one page many times does not lose the place on another', () => {
   expect(firstPage().after).toBe(after);
   expect(invoices(readRows(list(), { after }).text)[0]).toBe(last + 1);
 });
+
+/** Part of a longer table, numbered the way ARIA asks: the header is row 1. */
+function part(
+  first: number,
+  count: number,
+  rowCount: number,
+  header = ' aria-rowindex="1"',
+): string {
+  const rows = Array.from({ length: count }, (_, i) => {
+    return `<tr aria-rowindex="${first + i + 1}"><td>Invoice ${first + i} </td></tr>`;
+  });
+  return `<table id="list" aria-rowcount="${rowCount}"><thead><tr${header}><th>Name</th></tr></thead>
+    <tbody>${rows.join('')}</tbody></table>`;
+}
+
+test("the app's own total and row numbers are used", () => {
+  document.body.innerHTML = part(101, 3, 1001);
+  expect(readRows(list())).toMatchObject({ total: 1000, loaded: 3 });
+  expect(readRows(list()).text.split('\n')).toEqual([
+    'Rows 101-103 of 1000:',
+    '- Header: Name',
+    '- Invoice 101',
+    '- Invoice 102',
+    '- Invoice 103',
+    '(897 more not loaded, scroll to load them)',
+  ]);
+  expect(readRows(list(), { from: 103 }).text).toContain('Row 103 of 1000:');
+  expect(readRows(list(), { from: 50 }).text).toBe(
+    'Row 50 is not loaded. Rows 101-103 are. Scroll to load more.',
+  );
+  expect(readRows(list(), { from: 2000 }).text).toBe('No row 2000. The last row is 1000.');
+  expect(outline().text).toContain('(rows: 1000 in total) [e');
+});
+
+test('an unknown or wrong total falls back to the rows on the page', () => {
+  for (const rowCount of [-1, 0, 2, Number.NaN]) {
+    document.body.innerHTML = part(1, 3, rowCount);
+    expect(readRows(list())).toMatchObject({ total: 3, loaded: 3 });
+    expect(outline().text).not.toContain('in total');
+  }
+});
+
+test('a complete table with a count but no row numbers is not reported as partly loaded', () => {
+  document.body.innerHTML = table(5).replace('<table', '<table aria-rowcount="6"');
+  expect(readRows(list()).text).toContain('Rows 1-5 of 5:');
+  expect(readRows(list()).text).not.toContain('not loaded');
+  expect(outline().text).not.toContain('in total');
+});
+
+test('rows made of plain elements are read, with anything pinned above them as a header', () => {
+  const rows = Array.from({ length: 30 }, (_, i) => `<div>R${i} <button>Edit</button></div>`);
+  const lines = read(`<div id="list"><div>Name</div><div><div>${rows.join('')}</div></div></div>`);
+  expect(lines.slice(0, 3)).toEqual([
+    'Rows 1-30 of 30:',
+    '- Header: Name',
+    '- R0 | button "Edit" [e1]',
+  ]);
+});
+
+test('secrets in plain elements are not read', () => {
+  const row = '<p style="margin: 0">s3cret</p>';
+  const html = `<div id="list"><div data-indwell-secret>${row.repeat(30)}</div></div>`;
+  expect(read(html)).toEqual(['No rows.']);
+  const mixed = `<div id="list"><p>A</p><p data-indwell-secret>s3cret</p></div>`;
+  expect(read(mixed)).toEqual(['Rows 1-2 of 2:', '- A', '- [secret]']);
+});

@@ -15,7 +15,7 @@ if (process.platform === 'darwin') {
 
 export const browserTests: ViteUserConfig = defineConfig({
   test: {
-    include: ['tests/**/*.test.ts'],
+    include: ['tests/**/*.test.{ts,tsx}'],
     browser: {
       enabled: true,
       headless: true,
