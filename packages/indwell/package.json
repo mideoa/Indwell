@@ -23,16 +23,27 @@
     "dev": "tsdown --watch",
     "test": "vitest run",
     "watch": "vitest --watch",
-    "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.src.json"
+    "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.src.json",
+    "size": "size-limit"
   },
   "devDependencies": {
     "@arethetypeswrong/core": "^0.18.5",
     "@repo/typescript-config": "workspace:*",
     "@repo/vitest-config": "workspace:*",
+    "@size-limit/preset-small-lib": "^14.3.0",
     "@types/node": "^24.19.5",
     "publint": "^0.3.25",
+    "size-limit": "^14.3.0",
     "tsdown": "^0.23.11",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
-  }
+  },
+  "size-limit": [
+    {
+      "name": "indwell",
+      "path": "dist/index.js",
+      "limit": "25 kB",
+      "gzip": true
+    }
+  ]
 }
