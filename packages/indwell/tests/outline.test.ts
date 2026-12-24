@@ -1,0 +1,171 @@
+import { beforeEach, expect, test } from 'vitest';
+import { page } from 'vitest/browser';
+import { outline } from '../src/index';
+
+beforeEach(async () => {
+  await page.viewport(800, 600);
+  document.body.replaceChildren();
+});
+
+/** The outline of some HTML, with refs numbered from 1 so they can be compared. */
+function read(html: string, maxTokens?: number): string {
+  document.body.innerHTML = html;
+  return numbered(outline({ maxTokens }).text);
+}
+
+function numbered(text: string): string {
+  let count = 0;
+  return text.replace(/\[e\d+\]/g, () => `[e${++count}]`);
+}
+
+test('controls are listed with their name, value and state', () => {
+  const text = read(`
+    <nav aria-label="Main"><a href="#a" aria-current="page">Home</a></nav>
+    <h1>Settings</h1>
+    <p>Change   your <b>profile</b>.</p>
+    <label>Name <input value="Jane"></label>
+    <label><input type="checkbox" checked> Alerts</label>
+    <label>Plan <select><option>Free</option><option selected>Pro</option></select></label>
+    <button disabled>Save</button>
+    <button aria-expanded="true">Menu</button>`);
+  expect(text.split('\n')).toEqual([
+    '- navigation "Main":',
+    '  - link "Home" [current] [e1]',
+    '- heading "Settings"',
+    '- Change your',
+    '- profile',
+    '- .',
+    '- textbox "Name" = "Jane" [e2]',
+    '- checkbox "Alerts" [checked] [e3]',
+    '- combobox "Plan" = "Pro" [e4]',
+    '- button "Save" [disabled] [e5]',
+    '- button "Menu" [expanded] [e6]',
+  ]);
+});
+
+test('secret values never appear, wherever they could leak from', () => {
+  const text = read(`
+    <label>Password <input type="password" value="s3cret-a"></label>
+    <label>Card <input autocomplete="cc-number" value="s3cret-b"></label>
+    <label>Code <input autocomplete="section-x one-time-code" value="s3cret-c"></label>
+    <label><input type="checkbox"> Remember <input type="password" value="s3cret-d"></label>
+    <button>Copy <span data-indwell-secret>s3cret-e</span></button>
+    <p data-indwell-secret>s3cret-f</p>
+    <h2>Key <span data-indwell-secret>s3cret-g</span></h2>
+    <div onclick="1">Show <span data-indwell-secret>s3cret-h</span></div>
+    <button aria-labelledby="k">x</button><i id="k" data-indwell-secret>s3cret-i</i>
+    <div data-indwell-secret><button>s3cret-j</button></div>
+    <button data-indwell-secret>s3cret-k</button>
+    <textarea aria-label="Notes" data-indwell-secret>s3cret-l</textarea>`);
+  expect(text).not.toContain('s3cret');
+  expect(text).toContain('textbox "Password" = [secret]');
+  expect(text).toContain('textbox "Notes" = [secret]');
+});
+
+test('a password stays secret after "show password"', () => {
+  document.body.innerHTML = '<label>Password <input type="password" value="s3cret"></label>';
+  outline();
+  document.querySelector('input')?.setAttribute('type', 'text');
+  expect(outline().text).not.toContain('s3cret');
+});
+
+test('hidden and off-screen content is left out', () => {
+  const text = read(`
+    <button hidden>A</button>
+    <button style="visibility: hidden">B</button>
+    <div aria-hidden="true"><button>C</button></div>
+    <div style="display: contents"><button>Shown</button></div>
+    <div style="visibility: hidden">D<button style="visibility: visible">Also shown</button></div>
+    <details><summary>More</summary><button>E</button></details>
+    <div style="height: 2000px"></div>
+    <button>F</button>`);
+  expect(text).toContain('button "Shown"');
+  expect(text).toContain('button "Also shown"');
+  expect(text).toContain('(more content below)');
+  expect(text).not.toMatch(/"[A-F]"|- D/);
+});
+
+test('rows are one line each, and rows out of view are counted', () => {
+  const rows = Array.from({ length: 50 }, (_, i) => `<li>Item ${i} <button>Edit</button></li>`);
+  document.body.innerHTML = `<ul id="box" style="height: 100px; overflow: auto; margin: 0; padding: 0;
+    list-style: none; font: 10px/20px sans-serif">${rows.join('')}</ul>`;
+  for (const button of document.querySelectorAll('button')) {
+    button.style.cssText = 'height: 16px; padding: 0; border: 0; vertical-align: top';
+  }
+  const box = document.querySelector('#box') as HTMLElement;
+  const height = box.querySelector('li')?.getBoundingClientRect().height ?? 0;
+  box.style.height = `${height * 5}px`;
+  box.scrollTop = height * 10;
+  expect(numbered(outline().text).split('\n')).toEqual([
+    '- (10 more rows above)',
+    '- Item 10 | button "Edit" [e1]',
+    '- Item 11 | button "Edit" [e2]',
+    '- Item 12 | button "Edit" [e3]',
+    '- Item 13 | button "Edit" [e4]',
+    '- Item 14 | button "Edit" [e5]',
+    '- (35 more rows below)',
+  ]);
+});
+
+test('plain elements used as buttons are included', () => {
+  const text = read(`
+    <div onclick="1">Archive</div>
+    <div style="cursor: pointer"><span>Pin</span> <span>it</span></div>
+    <div tabindex="0">Focus me</div>`);
+  expect(text.split('\n')).toEqual([
+    '- clickable "Archive" [e1]',
+    '- clickable "Pin it" [e2]',
+    '- clickable "Focus me" [e3]',
+  ]);
+});
+
+test('only an open modal dialog is described', () => {
+  document.body.innerHTML = `<button>Behind</button>
+    <dialog aria-label="Sure?"><button>Yes</button></dialog>`;
+  document.querySelector('dialog')?.showModal();
+  expect(numbered(outline().text).split('\n')).toEqual([
+    '- dialog "Sure?":',
+    '  - button "Yes" [e1]',
+  ]);
+});
+
+test('shadow DOM and slotted content are read once', () => {
+  document.body.innerHTML = '<div id="host"><b>Slotted</b></div>';
+  const root = document.querySelector('#host')?.attachShadow({ mode: 'open' });
+  if (root) root.innerHTML = '<button>Inside</button><slot></slot>';
+  expect(numbered(outline().text)).toBe('- button "Inside" [e1]\n- Slotted');
+});
+
+test('names from CSS are read like browsers do', () => {
+  const text = read(`<style>
+      #a::before { content: "\\2192  Go"; }
+      #b::before { content: url(data:,) / "Star"; }
+      #c::after { content: attr(data-count) " new"; }
+    </style>
+    <button id="a"></button><button id="b"></button><button id="c" data-count="3">Mail</button>`);
+  expect(text).toContain('button "→ Go"');
+  expect(text).toContain('button "Star"');
+  expect(text).toContain('button "Mail3 new"');
+});
+
+test('a ref stays while the element is the same thing, and changes when it is not', () => {
+  document.body.innerHTML = '<button>Alpha</button>';
+  const button = document.querySelector('button') as HTMLButtonElement;
+  const refOf = () => [...outline().elements].find(([, element]) => element === button)?.[0];
+  const first = refOf();
+  expect(first).toMatch(/^e\d+$/);
+  expect(refOf()).toBe(first);
+  button.textContent = 'Beta';
+  expect(refOf()).not.toBe(first);
+});
+
+test('a page that is too long loses rows before anything else', () => {
+  const rows = Array.from({ length: 200 }, (_, i) => `<li>Row number ${i}</li>`).join('');
+  const text = read(
+    `<div style="font-size: 1px; line-height: 1px"><ul>${rows}</ul><button>Save</button></div>`,
+    200,
+  );
+  expect(text.length).toBeLessThanOrEqual(600);
+  expect(text).toContain('button "Save"');
+  expect(text).toContain('outline shortened');
+});

@@ -193,6 +193,10 @@ importers:
         version: 2.11.17
 
   apps/demo:
+    dependencies:
+      indwell:
+        specifier: workspace:*
+        version: link:../../packages/indwell
     devDependencies:
       '@repo/typescript-config':
         specifier: workspace:*

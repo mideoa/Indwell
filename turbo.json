@@ -9,23 +9,30 @@
       "dependsOn": ["^topo"]
     },
     "check-types": {
-      "dependsOn": ["topo"]
+      "dependsOn": ["topo", "^build"]
     },
     "test": {
-      "dependsOn": ["topo"],
+      "dependsOn": ["topo", "^build"],
       "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"]
     },
     "watch": {
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "dependsOn": ["^build"]
     },
     "dev": {
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "dependsOn": ["^build"]
     },
     "//#lint": {},
     "//#fix": {
       "cache": false
+    },
+    "time": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"]
     }
   }
 }

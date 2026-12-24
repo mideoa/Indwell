@@ -1,26 +1,17 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import html from '../index.html?raw';
-import { mount } from '../src/app';
-import { Store } from '../src/store';
-import '../src/style.css';
+import type { Store } from '../src/store';
+import { openDemo } from './page';
 
 let store: Store;
-let unmount: () => void;
+let close: () => void;
 
 beforeEach(async () => {
   await page.viewport(1100, 800);
-  const parsed = new DOMParser().parseFromString(html, 'text/html');
-  document.body.replaceChildren(...parsed.body.children);
-  history.replaceState(null, '', '#/home');
-  store = new Store();
-  unmount = mount(document.body, store);
+  ({ store, close } = openDemo());
 });
 
-afterEach(() => {
-  unmount();
-  document.body.replaceChildren();
-});
+afterEach(() => close());
 
 function open(name: string) {
   const link = page.getByRole('navigation').getByRole('link', { name: new RegExp(`^${name}`) });

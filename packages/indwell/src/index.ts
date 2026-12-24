@@ -1,2 +1,1 @@
-/** Placeholder until the first real release. */
-export const version: string = '0.0.0';
+export { type Outline, type OutlineOptions, outline } from './outline';

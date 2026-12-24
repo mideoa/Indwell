@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/*.md"]
+    "includes": ["**", "!**/*.md", "!packages/indwell/src/playwright"]
   },
   "formatter": {
     "indentStyle": "space",

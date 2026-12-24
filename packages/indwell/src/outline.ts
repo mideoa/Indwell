@@ -1,0 +1,404 @@
+import {
+  beginAriaCaches,
+  endAriaCaches,
+  getAriaChecked,
+  getAriaDisabled,
+  getAriaExpanded,
+  getAriaPressed,
+  getAriaRole,
+  getAriaSelected,
+  getElementAccessibleNameText,
+  isTextNodeNotRendered,
+} from './playwright/role-utils';
+import { isSecret } from './secret';
+
+export interface OutlineOptions {
+  /** The most tokens to use, estimated from the text's length. Defaults to 2,000. */
+  maxTokens?: number;
+}
+
+export interface Outline {
+  /** What is on screen, one item per line. Things that can be used end in a ref, like [e12]. */
+  text: string;
+  /** The element behind each ref in the text. */
+  elements: Map<string, Element>;
+}
+
+/** Can be used. Its name covers its content, so the walk stops here. */
+const controlRoles = new Set([
+  'button',
+  'checkbox',
+  'combobox',
+  'link',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'option',
+  'radio',
+  'searchbox',
+  'slider',
+  'spinbutton',
+  'switch',
+  'tab',
+  'textbox',
+]);
+
+/** Printed as a parent of what is inside it. The value says whether it needs a name to be printed. */
+const groupRoles = new Map([
+  ['alert', false],
+  ['alertdialog', false],
+  ['banner', false],
+  ['complementary', false],
+  ['contentinfo', false],
+  ['dialog', false],
+  ['form', true],
+  ['grid', false],
+  ['group', true],
+  ['listbox', false],
+  ['main', false],
+  ['menu', false],
+  ['menubar', false],
+  ['navigation', false],
+  ['radiogroup', true],
+  ['region', true],
+  ['search', false],
+  ['status', false],
+  ['table', false],
+  ['tablist', false],
+  ['tabpanel', true],
+  ['toolbar', true],
+  ['tree', false],
+  ['treegrid', false],
+]);
+
+/** Printed on one line, and the only things shortened when there are too many. */
+const rowRoles = new Set(['listitem', 'row', 'treeitem']);
+const checkedRoles = new Set(['checkbox', 'menuitemcheckbox', 'menuitemradio', 'radio', 'switch']);
+const valueRoles = new Set(['combobox', 'searchbox', 'slider', 'spinbutton', 'textbox']);
+
+const maxNameLength = 120;
+/** Low on purpose, so the estimate is more likely to be over than under. */
+const charactersPerToken = 2.5;
+
+interface Box {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+interface Line {
+  text: string;
+  /** The list or table this row belongs to, if it can be left out to save space. */
+  rowOf?: Element;
+}
+
+interface Context {
+  depth: number;
+  /** The part of the screen that can show this content, after any scroll boxes around it. */
+  clip: Box;
+  /** Set inside a row, where parts are joined on one line. */
+  row?: string[];
+  /** Set inside a label, whose text is already its control's name. */
+  inLabel: boolean;
+  parentHasPointer: boolean;
+}
+
+let nextRef = 1;
+const refs = new WeakMap<Element, { ref: string; identity: string }>();
+
+/** Keeps an element's ref while it is still the same thing, by role and name. */
+function refFor(element: Element, identity: string): string {
+  const known = refs.get(element);
+  if (known?.identity === identity) return known.ref;
+  const ref = `e${nextRef++}`;
+  refs.set(element, { ref, identity });
+  return ref;
+}
+
+/** Describes what is on screen. Content that is scrolled out of view is skipped, not read. */
+export function outline({ maxTokens = 2000 }: OutlineOptions = {}): Outline {
+  const walker = new Walker();
+  beginAriaCaches();
+  try {
+    walker.walkPage();
+  } finally {
+    endAriaCaches();
+  }
+  return { text: shrink(walker.lines, maxTokens), elements: walker.elements };
+}
+
+class Walker {
+  readonly lines: Line[] = [];
+  readonly elements = new Map<string, Element>();
+  #above = false;
+  #below = false;
+
+  walkPage(): void {
+    const context: Context = {
+      depth: 0,
+      clip: { top: 0, left: 0, right: innerWidth, bottom: innerHeight },
+      inLabel: false,
+      parentHasPointer: false,
+    };
+    // Nothing behind a modal dialog can be used, so only the dialog is described.
+    const modal = [...document.querySelectorAll('dialog:modal')].at(-1);
+    this.#visit(modal ?? document.body, context);
+    if (this.#above) this.lines.unshift({ text: '(more content above)' });
+    if (this.#below) this.lines.push({ text: '(more content below)' });
+  }
+
+  #visit(element: Element, context: Context): void {
+    if (element.getAttribute('aria-hidden') === 'true') return;
+    let style: CSSStyleDeclaration | undefined;
+    if (!element.checkVisibility()) {
+      // display: contents has no box of its own, but its children do.
+      style = getComputedStyle(element);
+      if (style.display === 'contents') this.#visitChildren(element, context);
+      return;
+    }
+
+    const box = element.getBoundingClientRect();
+    const hasBox = box.width > 0 && box.height > 0;
+    if (hasBox && !overlaps(box, context.clip)) {
+      if (box.bottom <= context.clip.top) this.#above = true;
+      else if (box.top >= context.clip.bottom) this.#below = true;
+      return;
+    }
+
+    const inner = { ...context };
+    if (
+      element.scrollHeight > element.clientHeight + 1 ||
+      element.scrollWidth > element.clientWidth + 1
+    ) {
+      style = getComputedStyle(element);
+      if (hasBox && style.overflow !== 'visible') inner.clip = intersect(box, context.clip);
+    }
+
+    const role = getAriaRole(element) ?? '';
+    if (controlRoles.has(role)) {
+      if (isShown(element)) this.#addControl(element, role, inner);
+      return;
+    }
+    if (role === 'heading' || role === 'img') {
+      const name = isSecret(element) ? '' : nameOf(element);
+      if (name && isShown(element)) this.#add(`${role} ${quote(name)}`, inner);
+      if (role === 'img' || !element.querySelector('a, button, input')) return;
+    }
+
+    style ??= getComputedStyle(element);
+    const hasPointer = style.cursor === 'pointer';
+    if (isClickable(element, hasPointer && !context.parentHasPointer) && isShown(element)) {
+      this.#addControl(element, 'clickable', inner);
+      return;
+    }
+    inner.parentHasPointer = hasPointer;
+    if (isSecret(element)) {
+      this.#add('[secret]', inner);
+      return;
+    }
+    if (element instanceof HTMLLabelElement && element.control) inner.inLabel = true;
+
+    if (rowRoles.has(role) && !context.row) {
+      this.#visitRow(element, inner);
+    } else if (groupRoles.has(role) && !context.row) {
+      this.#visitGroup(element, role, inner);
+    } else {
+      this.#visitChildren(element, inner);
+    }
+  }
+
+  #visitRow(element: Element, context: Context): void {
+    const row: string[] = [];
+    this.#visitChildren(element, { ...context, row });
+    if (row.length === 0) return;
+    const rowOf = element.parentElement ?? undefined;
+    this.lines.push({ text: `${indent(context.depth)}- ${row.join(' | ')}`, rowOf });
+  }
+
+  #visitGroup(element: Element, role: string, context: Context): void {
+    const name = nameOf(element);
+    if (!name && groupRoles.get(role)) {
+      this.#visitChildren(element, context);
+      return;
+    }
+    const start = this.lines.length;
+    this.#add(name ? `${role} ${quote(name)}:` : `${role}:`, context);
+    this.#visitChildren(element, { ...context, depth: context.depth + 1 });
+    if (this.lines.length === start + 1) this.lines.pop();
+  }
+
+  #visitChildren(element: Element, context: Context): void {
+    let text = '';
+    const flush = () => {
+      const line = clean(text);
+      text = '';
+      if (line) this.#add(line, context);
+    };
+    let rowsAbove = 0;
+    let rowsBelow = 0;
+    for (const node of childrenOf(element)) {
+      if (node instanceof Text) {
+        if (!context.inLabel && !isTextNodeNotRendered(node) && isShown(element)) text += node.data;
+      } else if (node instanceof Element) {
+        const isRow = !context.row && /^(LI|TR)$/.test(node.tagName);
+        const box = isRow ? node.getBoundingClientRect() : undefined;
+        if (box?.height && box.bottom <= context.clip.top) {
+          rowsAbove++;
+        } else if (box?.height && box.top >= context.clip.bottom) {
+          rowsBelow++;
+        } else {
+          flush();
+          if (rowsAbove) this.#add(`(${rowsAbove} more rows above)`, context);
+          rowsAbove = 0;
+          this.#visit(node, context);
+        }
+      }
+    }
+    flush();
+    if (rowsAbove) this.#add(`(${rowsAbove} more rows above)`, context);
+    if (rowsBelow) this.#add(`(${rowsBelow} more rows below)`, context);
+  }
+
+  #addControl(element: Element, role: string, context: Context): void {
+    const secret = isSecret(element);
+    // A field's name comes from its label. Other names come from the content, which may be secret.
+    const isField =
+      valueRoles.has(role) || (element instanceof HTMLInputElement && checkedRoles.has(role));
+    let name = secret && !isField ? '' : nameOf(element);
+    if (!name && role === 'clickable' && !secret) name = shorten(clean(textOf(element)));
+    const parts = [role];
+    if (name) parts.push(quote(name));
+    if (valueRoles.has(role)) parts.push(...describeValue(element, secret));
+    parts.push(...describeState(element, role));
+    const ref = refFor(element, `${role} ${name}`);
+    this.elements.set(ref, element);
+    parts.push(`[${ref}]`);
+    this.#add(parts.join(' '), context);
+  }
+
+  #add(text: string, context: Context): void {
+    if (context.row) context.row.push(text);
+    else this.lines.push({ text: `${indent(context.depth)}- ${text}` });
+  }
+}
+
+function describeValue(element: Element, secret: boolean): string[] {
+  let value = '';
+  if (element instanceof HTMLSelectElement) {
+    value = [...element.selectedOptions].map((option) => option.label).join(', ');
+  } else if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+    value = element.value;
+  } else {
+    value = element.getAttribute('aria-valuetext') ?? element.getAttribute('aria-valuenow') ?? '';
+    if (!value && element instanceof HTMLElement && element.isContentEditable && !secret) {
+      value = textOf(element);
+    }
+  }
+  if (!value) return [];
+  return [secret ? '= [secret]' : `= ${quote(shorten(clean(value)))}`];
+}
+
+function describeState(element: Element, role: string): string[] {
+  const states: string[] = [];
+  if (checkedRoles.has(role)) {
+    const checked = getAriaChecked(element);
+    if (checked) states.push(checked === 'mixed' ? '[mixed]' : '[checked]');
+  }
+  if (role === 'button' && getAriaPressed(element)) states.push('[pressed]');
+  if ((role === 'tab' || role === 'option') && getAriaSelected(element)) states.push('[selected]');
+  if (element.hasAttribute('aria-current') && element.getAttribute('aria-current') !== 'false') {
+    states.push('[current]');
+  }
+  if (getAriaExpanded(element)) states.push('[expanded]');
+  if (getAriaDisabled(element)) states.push('[disabled]');
+  return states;
+}
+
+/** Finds plain elements used as buttons. A pointer cursor counts only where it starts. */
+function isClickable(element: Element, startsPointer: boolean): boolean {
+  if (element === document.body || !(element instanceof HTMLElement)) return false;
+  if (element instanceof HTMLLabelElement) return false;
+  if (startsPointer || element.onclick || element.isContentEditable) return true;
+  // A focusable box that holds controls is a scroll area or a widget, not a button.
+  return element.tabIndex >= 0 && !element.querySelector('a, button, input, select, textarea');
+}
+
+function isShown(element: Element): boolean {
+  return element.checkVisibility({ visibilityProperty: true });
+}
+
+function* childrenOf(element: Element): Generator<Node> {
+  if (element.shadowRoot) {
+    yield* element.shadowRoot.childNodes;
+  } else if (element instanceof HTMLSlotElement && element.assignedNodes().length > 0) {
+    yield* element.assignedNodes();
+  } else {
+    yield* element.childNodes;
+  }
+}
+
+/** Text that a person would see, without anything secret. */
+function textOf(element: Element): string {
+  let text = '';
+  for (const node of childrenOf(element)) {
+    if (node instanceof Text) text += node.data;
+    else if (node instanceof Element && node.checkVisibility() && !isSecret(node)) {
+      text += ` ${textOf(node)} `;
+    }
+    if (text.length > maxNameLength * 4) break;
+  }
+  return text;
+}
+
+function nameOf(element: Element): string {
+  return shorten(clean(getElementAccessibleNameText(element, false)));
+}
+
+function clean(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function shorten(text: string): string {
+  return text.length > maxNameLength ? `${text.slice(0, maxNameLength - 1)}…` : text;
+}
+
+function quote(text: string): string {
+  return JSON.stringify(text);
+}
+
+function indent(depth: number): string {
+  return '  '.repeat(depth);
+}
+
+function overlaps(a: Box, b: Box): boolean {
+  return a.top < b.bottom && a.bottom > b.top && a.left < b.right && a.right > b.left;
+}
+
+function intersect(a: Box, b: Box): Box {
+  return {
+    top: Math.max(a.top, b.top),
+    right: Math.min(a.right, b.right),
+    bottom: Math.min(a.bottom, b.bottom),
+    left: Math.max(a.left, b.left),
+  };
+}
+
+/** Drops rows from the end until the outline fits, then cuts whatever is still too long. */
+function shrink(lines: Line[], maxTokens: number): string {
+  const limit = maxTokens * charactersPerToken;
+  let length = lines.reduce((sum, line) => sum + line.text.length + 1, 0);
+  if (length <= limit) return lines.map((line) => line.text).join('\n');
+
+  const notice = '(outline shortened: some rows or items are not shown)';
+  length += notice.length + 1;
+  const kept = [...lines];
+  for (let index = kept.length - 1; index >= 0 && length > limit; index--) {
+    const line = kept[index] as Line;
+    if (!line.rowOf) continue;
+    length -= line.text.length + 1;
+    kept.splice(index, 1);
+  }
+  while (kept.length > 0 && length > limit) length -= (kept.pop() as Line).text.length + 1;
+  return [...kept.map((line) => line.text), notice].join('\n');
+}
