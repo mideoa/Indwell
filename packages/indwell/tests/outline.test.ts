@@ -181,3 +181,10 @@ test('buttons inside something clickable keep their own refs', () => {
     '- clickable [e5] | Bo',
   ]);
 });
+
+test('a select made from a button shows its choice, unless it is secret', () => {
+  const select = (attribute: string) =>
+    `<button role="combobox" aria-label="Plan" ${attribute}><span>Pro</span><i aria-hidden="true">▼</i></button>`;
+  expect(read(select(''))).toBe('- combobox "Plan" = "Pro" [e1]');
+  expect(read(select('data-indwell-secret'))).not.toContain('Pro');
+});

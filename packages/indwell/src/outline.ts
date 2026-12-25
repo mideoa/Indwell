@@ -354,9 +354,11 @@ function describeValue(element: Element, secret: boolean): string[] {
     value = element.value;
   } else {
     value = element.getAttribute('aria-valuetext') ?? element.getAttribute('aria-valuenow') ?? '';
-    if (!value && element instanceof HTMLElement && element.isContentEditable && !secret) {
-      value = textOf(element);
-    }
+    // Library selects are often a button that shows the choice, or a prompt to make one, as its text.
+    const showsValue =
+      element.getAttribute('role') === 'combobox' ||
+      (element instanceof HTMLElement && element.isContentEditable);
+    if (!value && showsValue && !secret) value = textOf(element);
   }
   if (!value) return [];
   return [secret ? '= [secret]' : `= ${quote(shorten(clean(value)))}`];
@@ -435,12 +437,17 @@ export function topModal(): Element | undefined {
   return [...document.querySelectorAll('dialog:modal')].at(-1);
 }
 
-/** Text that a person would see, without anything secret. */
+/** Text that a person would see, without decoration such as arrows, or anything secret. */
 export function textOf(element: Element): string {
   let text = '';
   for (const node of childrenOf(element)) {
     if (node instanceof Text) text += node.data;
-    else if (node instanceof Element && node.checkVisibility() && !isSecret(node)) {
+    else if (
+      node instanceof Element &&
+      node.getAttribute('aria-hidden') !== 'true' &&
+      node.checkVisibility() &&
+      !isSecret(node)
+    ) {
       text += ` ${textOf(node)} `;
     }
     if (text.length > maxNameLength * 4) break;

@@ -8,6 +8,7 @@ const config: ViteUserConfig = mergeConfig(
     optimizeDeps: {
       include: [
         '@tanstack/react-virtual',
+        'radix-ui',
         'react',
         'react-dom',
         'react-dom/client',
