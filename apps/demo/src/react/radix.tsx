@@ -1,4 +1,4 @@
-import './radix.css';
+import './parts.css';
 import {
   AlertDialog,
   Checkbox,

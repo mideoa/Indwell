@@ -30,6 +30,7 @@
     "@emotion/styled": "^11.14.1",
     "@mui/material": "^9.6.0",
     "indwell": "workspace:*",
-    "radix-ui": "^1.9.1"
+    "radix-ui": "^1.9.1",
+    "react-aria-components": "^1.23.0"
   }
 }

@@ -78,6 +78,10 @@ const listSelector =
   'table, ul, ol, [role="grid"], [role="list"], [role="table"], [role="tree"], [role="treegrid"]';
 const dialogs = 'dialog, [role="dialog"], [role="alertdialog"]';
 const controlTags = 'a, button, input, select, textarea';
+const controlSelector = [
+  controlTags,
+  ...[...controlRoles].map((role) => `[role="${role}"]`),
+].join();
 const checkedRoles = new Set(['checkbox', 'menuitemcheckbox', 'menuitemradio', 'radio', 'switch']);
 const valueRoles = new Set(['combobox', 'searchbox', 'slider', 'spinbutton', 'textbox']);
 
@@ -91,6 +95,13 @@ interface Box {
   bottom: number;
   left: number;
 }
+
+const everywhere: Box = {
+  top: -Infinity,
+  right: Infinity,
+  bottom: Infinity,
+  left: -Infinity,
+};
 
 /** Elements that are described on lines of their own. */
 type Units = Pick<ReadonlySet<Element>, 'has'>;
@@ -164,8 +175,11 @@ export class Walker {
   describe(element: Element, units: Units): string {
     this.#otherUnits = units;
     const row: string[] = [];
-    const clip = { top: -Infinity, left: -Infinity, right: Infinity, bottom: Infinity };
-    this.#visit(element, { depth: 0, clip, row, inLabel: false, parentHasPointer: false }, true);
+    this.#visit(
+      element,
+      { depth: 0, clip: everywhere, row, inLabel: false, parentHasPointer: false },
+      true,
+    );
     return row.join(' | ');
   }
 
@@ -178,7 +192,7 @@ export class Walker {
 
   #visit(element: Element, context: Context, isStart = false): void {
     if (!isStart && this.#otherUnits?.has(element)) return;
-    if (element.getAttribute('aria-hidden') === 'true') return;
+    if (isOff(element)) return;
     let style: CSSStyleDeclaration | undefined;
     if (!element.checkVisibility()) {
       // display: contents has no box of its own, but its children do.
@@ -189,23 +203,28 @@ export class Walker {
 
     const box = element.getBoundingClientRect();
     const hasBox = box.width > 0 && box.height > 0;
-    if (hasBox && !overlaps(box, context.clip)) {
+    // Libraries hide a real checkbox in a tiny box and draw their own. Its label says if it's on screen.
+    const isTiny = hasBox && box.width <= 1 && box.height <= 1;
+    const isBehindLabel = isTiny && context.inLabel;
+    if (hasBox && !isBehindLabel && !overlaps(box, context.clip)) {
       if (box.bottom <= context.clip.top) this.#above = true;
       else if (box.top >= context.clip.bottom) this.#below = true;
       return;
     }
 
     const inner = { ...context };
+    if (isBehindLabel) inner.clip = everywhere;
     if (
       element.scrollHeight > element.clientHeight + 1 ||
       element.scrollWidth > element.clientWidth + 1
     ) {
       style = getComputedStyle(element);
-      if (hasBox && style.overflow !== 'visible' && !this.#otherUnits)
+      if (hasBox && !isTiny && style.overflow !== 'visible' && !this.#otherUnits)
         inner.clip = intersect(box, context.clip);
     }
 
-    const role = getAriaRole(element) ?? '';
+    let role: string = getAriaRole(element) ?? '';
+    if (selectLabel(element)) role = 'combobox';
     if (controlRoles.has(role)) {
       if (isShown(element)) this.#addControl(element, role, inner);
       return;
@@ -219,7 +238,7 @@ export class Walker {
     style ??= getComputedStyle(element);
     const hasPointer = style.cursor === 'pointer';
     if (isClickable(element, hasPointer && !context.parentHasPointer) && isShown(element)) {
-      if (!rowRoles.has(role) && !element.querySelector(controlTags)) {
+      if (!rowRoles.has(role) && !element.querySelector(controlSelector)) {
         // Libraries put empty elements around pop-ups to catch the Tab key. Nobody can click those.
         if (hasBox || nameOf(element) || textOf(element).trim()) {
           this.#addControl(element, 'clickable', inner);
@@ -328,7 +347,7 @@ export class Walker {
     // A field's name comes from its label. Other names come from the content, which may be secret.
     const isField =
       valueRoles.has(role) || (element instanceof HTMLInputElement && checkedRoles.has(role));
-    let name = secret && !isField ? '' : nameOf(element);
+    let name = secret && !isField ? '' : selectLabel(element) || nameOf(element);
     if (!name && role === 'clickable' && !secret) name = shorten(clean(textOf(element)));
     const parts = [role];
     if (name) parts.push(quote(name));
@@ -361,6 +380,7 @@ function describeValue(element: Element, secret: boolean): string[] {
     // Library selects are often a button that shows the choice, or a prompt to make one, as its text.
     const showsValue =
       element.getAttribute('role') === 'combobox' ||
+      element.tagName === 'BUTTON' ||
       (element instanceof HTMLElement && element.isContentEditable);
     if (!value && showsValue && !secret) value = textOf(element);
   }
@@ -387,11 +407,39 @@ function describeState(element: Element, role: string): string[] {
 /** Finds plain elements used as buttons. A pointer cursor counts only where it starts. */
 function isClickable(element: Element, startsPointer: boolean): boolean {
   if (element === document.body || !(element instanceof HTMLElement)) return false;
-  if (element instanceof HTMLLabelElement) return false;
+  if (element instanceof HTMLLabelElement || isLabelOfControl(element)) return false;
   if (element.onclick && !isReactRoot(element)) return true;
   if (startsPointer || element.isContentEditable) return true;
   // A focusable box that holds controls is a scroll area or a widget, not a button.
-  return element.tabIndex >= 0 && !element.querySelector(controlTags);
+  return element.tabIndex >= 0 && !element.querySelector(controlSelector);
+}
+
+/** Some labels are plain elements that pass clicks on to their control, which is listed itself. */
+function isLabelOfControl(element: Element): boolean {
+  if (!element.id) return false;
+  const root = element.getRootNode() as Document | ShadowRoot;
+  const labelled = root.querySelectorAll(`[aria-labelledby~="${CSS.escape(element.id)}"]`);
+  return [...labelled].some((other) => other !== element && other.matches(controlSelector));
+}
+
+/**
+ * The label of a select made from a plain button, or nothing if it isn't one. Its full name runs the
+ * choice and the label together, like "Pending Status", which hides what is what.
+ */
+function selectLabel(element: Element): string {
+  if (element.tagName !== 'BUTTON' || element.getAttribute('aria-haspopup') !== 'listbox')
+    return '';
+  const root = element.getRootNode() as Document | ShadowRoot;
+  const labels = (element.getAttribute('aria-labelledby') ?? '')
+    .split(/\s+/)
+    .map((id) => root.getElementById(id))
+    .filter((label) => label && !element.contains(label) && !isSecret(label));
+  return shorten(clean(labels.map((label) => textOf(label as Element)).join(' ')));
+}
+
+/** Whether the page has turned this part off, as libraries do to everything behind a dialog. */
+export function isOff(element: Element): boolean {
+  return element.getAttribute('aria-hidden') === 'true' || element.hasAttribute('inert');
 }
 
 /**

@@ -1,3 +1,4 @@
+/* For libraries that come without styles: Radix and React Aria. */
 .field {
   display: grid;
   gap: 5px;
@@ -28,8 +29,12 @@
 }
 
 .menu {
-  min-width: var(--radix-select-trigger-width);
+  min-width: var(--radix-select-trigger-width, var(--trigger-width));
   padding: 6px;
+}
+
+.menu [role="listbox"] {
+  outline: none;
 }
 
 .option {
@@ -38,7 +43,8 @@
   cursor: pointer;
 }
 
-.option[data-highlighted] {
+.option[data-highlighted],
+.option[data-focused] {
   background: var(--soft);
   outline: none;
 }
@@ -81,7 +87,8 @@
   border-radius: 50%;
 }
 
-.box[data-state="checked"] {
+.box[data-state="checked"],
+[data-selected] > .box {
   color: white;
   background: var(--accent);
   border-color: var(--accent);
@@ -96,7 +103,8 @@
   border-radius: 99px;
 }
 
-.switch[data-state="checked"] {
+.switch[data-state="checked"],
+[data-selected] > .switch {
   background: var(--accent);
 }
 
@@ -108,7 +116,8 @@
   border-radius: 50%;
 }
 
-.switch-thumb[data-state="checked"] {
+.switch-thumb[data-state="checked"],
+[data-selected] .switch-thumb {
   transform: translateX(16px);
 }
 
@@ -140,4 +149,12 @@
   height: 16px;
   background: var(--accent);
   border-radius: 50%;
+}
+
+.slider-track > .slider-thumb {
+  top: 50%;
+}
+
+span.box {
+  border: 1px solid var(--line);
 }

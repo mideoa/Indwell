@@ -11,6 +11,7 @@ const config: ViteUserConfig = mergeConfig(
         '@tanstack/react-virtual',
         'radix-ui',
         'react',
+        'react-aria-components',
         'react-dom',
         'react-dom/client',
         'react-window',

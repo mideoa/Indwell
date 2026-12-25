@@ -1,4 +1,4 @@
-import { shrink, textOf, topModal, Walker } from './outline';
+import { isOff, shrink, textOf, topModal, Walker } from './outline';
 import { beginAriaCaches, endAriaCaches } from './playwright/role-utils';
 import { isSecret } from './secret';
 
@@ -94,7 +94,7 @@ function collect(root: Element): Map<Element, string> {
     const hasAttributes = element.hasAttributes();
     const role = hasAttributes ? element.getAttribute('role') : null;
     if (hasAttributes) {
-      if (element.getAttribute('aria-hidden') === 'true') return;
+      if (isOff(element)) return;
       if (element.hasAttribute('data-indwell-secret')) return;
     }
 

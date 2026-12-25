@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
-import { outline } from '../src/index';
+import { find, outline } from '../src/index';
 
 beforeEach(async () => {
   await page.viewport(800, 600);
@@ -203,5 +203,41 @@ test('boxes around fields and dialogs are not listed as clickable', () => {
     '- clickable [e4]',
     '  - img "Cat"',
     '  - button "Like" [e5]',
+  ]);
+});
+
+test('a page that is turned off behind a dialog is left out', () => {
+  const page = '<main inert><button>Pay</button></main><div role="dialog">Sure?</div>';
+  expect(read(page)).toBe('- dialog:\n  - Sure?');
+  expect(find('pay').total).toBe(0);
+});
+
+test('real controls hidden behind drawn ones are listed', () => {
+  const hidden =
+    'position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%)';
+  const text = read(
+    `<label><span style="${hidden}"><input type="checkbox" checked></span><i>✓</i> Agree</label>`,
+  );
+  expect(text).toMatch(/^- checkbox ".*Agree" \[checked\] \[e1\]$/);
+});
+
+test('a select made from a plain button is told apart from its choice', () => {
+  const text = read(`<span id="l" onclick="1">Status</span>
+    <button aria-haspopup="listbox" aria-labelledby="v l"><span id="v">Pending</span></button>
+    <button aria-haspopup="listbox">Sort by</button>`);
+  expect(text.split('\n')).toEqual([
+    '- Status',
+    '- combobox "Status" = "Pending" [e1]',
+    '- button "Sort by" [e2]',
+  ]);
+});
+
+test('a list of choices that can be focused still shows its choices', () => {
+  const text = read(`<div role="listbox" aria-label="Plan" tabindex="0">
+    <div role="option">Free</div><div role="option">Pro</div></div>`);
+  expect(text.split('\n')).toEqual([
+    '- listbox "Plan":',
+    '  - option "Free" [e1]',
+    '  - option "Pro" [e2]',
   ]);
 });

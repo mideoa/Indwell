@@ -4,12 +4,14 @@ import { page, userEvent } from 'vitest/browser';
 import type { Kit } from '../src/react/kit';
 import { mui } from '../src/react/mui';
 import { radix } from '../src/react/radix';
+import { reactAria } from '../src/react/react-aria';
 import type { Store } from '../src/store';
 import { openReactDemo } from './page';
 
 const kits: Array<[name: string, kit: Kit, popoverIsModal: boolean]> = [
   ['Radix', radix, false],
   ['MUI', mui, true],
+  ['React Aria', reactAria, true],
 ];
 
 /** Finds one thing by its line in the outline, the only way a model could. */
@@ -26,8 +28,14 @@ async function see(text: string | RegExp): Promise<void> {
   await expect.poll(() => outline().text).toMatch(text);
 }
 
-const click = (line: string | RegExp) => userEvent.click(target(line));
-const fill = (line: string, value: string) => userEvent.fill(target(line), value);
+/** Clicks what a person would: some libraries hide the real checkbox behind its drawn label. */
+function click(line: string | RegExp): Promise<void> {
+  const element = target(line);
+  const label = element instanceof HTMLInputElement && element.closest('label');
+  return userEvent.click(label || element);
+}
+
+const fill = (line: string | RegExp, value: string) => userEvent.fill(target(line), value);
 
 /** Opens a list of choices and picks one, waiting until the page is usable again. */
 async function choose(label: string, option: string): Promise<void> {
@@ -94,7 +102,7 @@ describe.each(kits)('%s', (_name, kit, popoverIsModal) => {
     await open('payments');
     await see('combobox "Recipient" = "Choose a recipient"');
     await choose('Recipient', 'Birch Studio');
-    await fill('spinbutton "Amount (USD)"', '1234.56');
+    await fill(/(?:spinbutton|textbox) "Amount \(USD\)"/, '1234.56');
     await click('radio "Same day"');
     await click('button "Send payment"');
     await see(/alertdialog "Send payment\?"/);

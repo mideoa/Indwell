@@ -1,5 +1,5 @@
 import { isRendered } from './find';
-import { charactersPerToken, isRow, textOf, topModal, Walker } from './outline';
+import { charactersPerToken, isOff, isRow, textOf, topModal, Walker } from './outline';
 import { beginAriaCaches, endAriaCaches } from './playwright/role-utils';
 import { isSecret } from './secret';
 import { appTotal, headerRows, isHeader, numberOf } from './total';
@@ -248,7 +248,7 @@ export function isReadable(list: Element): boolean {
   let inFront = !modal;
   for (let element: Element | null = list; element; element = parentOf(element)) {
     if (element === modal) inFront = true;
-    if (isSecret(element) || element.getAttribute('aria-hidden') === 'true') return false;
+    if (isSecret(element) || isOff(element)) return false;
   }
   return inFront;
 }
@@ -270,7 +270,7 @@ export function collectRows(list: Element): ListRows {
     const slotted = parent instanceof HTMLSlotElement ? parent.assignedElements() : [];
     const children = slotted.length > 0 ? slotted : (parent.shadowRoot ?? parent).children;
     for (const element of children) {
-      if (element.getAttribute('aria-hidden') === 'true') continue;
+      if (isOff(element)) continue;
       const isTableRow = element.tagName === 'TR' || element.getAttribute('role') === 'row';
       if ((isTableRow || (!inTableRow && isRow(element))) && isRendered(element)) {
         if (isTableRow && !header && rows.length === 0 && isHeader(element)) header = element;
@@ -297,7 +297,7 @@ function plainRows(list: Element): Omit<ListRows, 'offset'> {
     );
     if (hasOwnText) break;
     const children = [...(parent.shadowRoot ?? parent).children].filter(
-      (child) => child.getAttribute('aria-hidden') !== 'true' && isRendered(child),
+      (child) => !isOff(child) && isRendered(child),
     );
     const boxes = children.map((child) => child.getBoundingClientRect());
     const height = boxes.reduce((sum, box) => sum + box.height, 0);
