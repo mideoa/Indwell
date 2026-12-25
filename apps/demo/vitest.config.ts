@@ -7,6 +7,7 @@ const config: ViteUserConfig = mergeConfig(
     // Prepared before the tests start, because finding these midway would reload the page.
     optimizeDeps: {
       include: [
+        '@mui/material',
         '@tanstack/react-virtual',
         'radix-ui',
         'react',

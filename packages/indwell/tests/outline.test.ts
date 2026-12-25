@@ -188,3 +188,20 @@ test('a select made from a button shows its choice, unless it is secret', () => 
   expect(read(select(''))).toBe('- combobox "Plan" = "Pro" [e1]');
   expect(read(select('data-indwell-secret'))).not.toContain('Pro');
 });
+
+test('boxes around fields and dialogs are not listed as clickable', () => {
+  const text = read(`<div onclick="1"><input aria-label="Name"><b aria-hidden="true">*</b></div>
+    <div style="cursor: pointer"><label for="a">Agree</label><input id="a" type="checkbox"></div>
+    <div onclick="1"><div tabindex="0"></div><div role="dialog" aria-label="Edit">Hi <button>OK</button></div></div>
+    <div onclick="1"><img alt="Cat" src="data:,"><button>Like</button></div>`);
+  expect(text.split('\n')).toEqual([
+    '- textbox "Name" [e1]',
+    '- checkbox "Agree" [e2]',
+    '- dialog "Edit":',
+    '  - Hi',
+    '  - button "OK" [e3]',
+    '- clickable [e4]',
+    '  - img "Cat"',
+    '  - button "Like" [e5]',
+  ]);
+});

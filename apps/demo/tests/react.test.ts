@@ -2,11 +2,15 @@ import { find, outline, readRows } from 'indwell';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { Kit } from '../src/react/kit';
+import { mui } from '../src/react/mui';
 import { radix } from '../src/react/radix';
 import type { Store } from '../src/store';
 import { openReactDemo } from './page';
 
-const kits: Array<[name: string, kit: Kit]> = [['Radix', radix]];
+const kits: Array<[name: string, kit: Kit, popoverIsModal: boolean]> = [
+  ['Radix', radix, false],
+  ['MUI', mui, true],
+];
 
 /** Finds one thing by its line in the outline, the only way a model could. */
 function target(line: string | RegExp): Element {
@@ -33,7 +37,7 @@ async function choose(label: string, option: string): Promise<void> {
   await see(new RegExp(`combobox "${label}" = "${option}"`));
 }
 
-describe.each(kits)('%s', (_name, kit) => {
+describe.each(kits)('%s', (_name, kit, popoverIsModal) => {
   let store: Store;
   let close = () => {};
 
@@ -145,13 +149,25 @@ describe.each(kits)('%s', (_name, kit) => {
     expect(find('hunter2').total).toBe(0);
   });
 
-  test('a popover is described while it is open, and so is the page around it', async () => {
+  test('an open popover is described, and the page around it only if it can be used', async () => {
     await open('home');
     await click('button "Notifications"');
     await see('Cobalt Legal requested a payment.');
-    expect(outline().text).toContain('link "Tasks 4"');
+    expect(outline().text.includes('link "Tasks 4"')).toBe(!popoverIsModal);
     await userEvent.keyboard('{Escape}');
     await expect.poll(() => outline().text).not.toContain('Cobalt Legal');
+  });
+
+  test('nothing but real controls is listed as usable', async () => {
+    for (const view of ['tasks', 'payments', 'cards', 'settings']) {
+      await open(view);
+      expect(outline().text).not.toContain('clickable');
+      close();
+    }
+    await open('cards');
+    await click('button "Add card"');
+    await see('dialog "Add card"');
+    expect(outline().text).not.toContain('clickable');
   });
 
   test('only the open list of choices is described', async () => {

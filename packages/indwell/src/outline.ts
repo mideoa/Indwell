@@ -76,6 +76,7 @@ const groupRoles = new Map([
 const rowRoles = new Set(['listitem', 'row', 'treeitem']);
 const listSelector =
   'table, ul, ol, [role="grid"], [role="list"], [role="table"], [role="tree"], [role="treegrid"]';
+const dialogs = 'dialog, [role="dialog"], [role="alertdialog"]';
 const controlTags = 'a, button, input, select, textarea';
 const checkedRoles = new Set(['checkbox', 'menuitemcheckbox', 'menuitemradio', 'radio', 'switch']);
 const valueRoles = new Set(['combobox', 'searchbox', 'slider', 'spinbutton', 'textbox']);
@@ -219,11 +220,14 @@ export class Walker {
     const hasPointer = style.cursor === 'pointer';
     if (isClickable(element, hasPointer && !context.parentHasPointer) && isShown(element)) {
       if (!rowRoles.has(role) && !element.querySelector(controlTags)) {
-        this.#addControl(element, 'clickable', inner);
+        // Libraries put empty elements around pop-ups to catch the Tab key. Nobody can click those.
+        if (hasBox || nameOf(element) || textOf(element).trim()) {
+          this.#addControl(element, 'clickable', inner);
+        }
         return;
       }
       // There is more inside than one name can say, such as other buttons, so describe that too.
-      if (!isSecret(element)) {
+      if (!isSecret(element) && !isWrapper(element)) {
         const ref = this.#refTo(element, `clickable ${shorten(clean(textOf(element)))}`);
         if (rowRoles.has(role) && !context.row) {
           inner.rowRef = ref;
@@ -388,6 +392,25 @@ function isClickable(element: Element, startsPointer: boolean): boolean {
   if (startsPointer || element.isContentEditable) return true;
   // A focusable box that holds controls is a scroll area or a widget, not a button.
   return element.tabIndex >= 0 && !element.querySelector(controlTags);
+}
+
+/**
+ * Whether something clickable only passes clicks on to the controls in it, like the box a library
+ * draws around a field, or closes the dialog in it.
+ */
+function isWrapper(element: Element): boolean {
+  return element.querySelector(dialogs) !== null || !hasOwnContent(element);
+}
+
+function hasOwnContent(element: Element): boolean {
+  for (const node of childrenOf(element)) {
+    if (node instanceof Text && node.data.trim()) return true;
+    if (!(node instanceof Element) || node.matches(`label, ${controlTags}`)) continue;
+    if (node.getAttribute('aria-hidden') === 'true' || !node.checkVisibility()) continue;
+    if (node instanceof HTMLImageElement && node.alt) return true;
+    if (!controlRoles.has(node.getAttribute('role') ?? '') && hasOwnContent(node)) return true;
+  }
+  return false;
 }
 
 /** React puts an empty click handler on the element it draws an app into, which is not a button. */
