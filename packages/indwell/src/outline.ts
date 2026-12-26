@@ -12,7 +12,7 @@ import {
   isTextNodeNotRendered,
 } from './playwright/role-utils';
 import { refFor } from './refs';
-import { isSecret } from './secret';
+import { hidden, isSecret } from './secret';
 import { appTotal, isHeader } from './total';
 
 export interface OutlineOptions {
@@ -87,6 +87,9 @@ const controlSelector = [
 const checkedRoles = new Set(['checkbox', 'menuitemcheckbox', 'menuitemradio', 'radio', 'switch']);
 const valueRoles = new Set(['combobox', 'searchbox', 'slider', 'spinbutton', 'textbox']);
 
+/** Other people's words, such as comments, which are quoted so they cannot pass for the app's own. */
+const untrusted = '[data-indwell-untrusted]';
+
 const maxNameLength = 120;
 /** Low on purpose, so the estimate is more likely to be over than under. */
 export const charactersPerToken = 2.5;
@@ -125,6 +128,8 @@ interface Context {
   parentHasPointer: boolean;
   /** Set under something that covers the screen, where nothing can be used. */
   covered?: boolean;
+  /** Set in an area the app marked as other people's words. */
+  untrusted?: boolean;
   /** Set for a row that can be clicked, as well as anything inside it. */
   rowRef?: string;
 }
@@ -170,7 +175,10 @@ export class Walker {
       inLabel: false,
       parentHasPointer: false,
     };
-    this.#visit(topModal() ?? document.body, context);
+    const start = topModal() ?? document.body;
+    context.untrusted = start.closest(untrusted) !== null;
+    if (!start.closest(hidden)) this.#visit(start, context);
+    else if (start !== document.body) this.#leftOutCovered = true;
     if (this.#above) this.lines.unshift({ text: '(more content above)' });
     if (this.#below) this.lines.push({ text: '(more content below)' });
     if (this.#leftOutCovered) this.lines.push({ text: '(the page behind this is covered)' });
@@ -182,7 +190,14 @@ export class Walker {
     const row: string[] = [];
     this.#visit(
       element,
-      { depth: 0, clip: everywhere, row, inLabel: false, parentHasPointer: false },
+      {
+        depth: 0,
+        clip: everywhere,
+        row,
+        inLabel: false,
+        parentHasPointer: false,
+        untrusted: element.closest(untrusted) !== null,
+      },
       true,
     );
     return row.join(' | ');
@@ -224,6 +239,7 @@ export class Walker {
     }
 
     const inner = { ...context, clip };
+    if (element.matches(untrusted)) inner.untrusted = true;
     if (this.#cover) inner.covered = this.#cover.hides(element) === true;
 
     if (isBehindLabel) inner.clip = everywhere;
@@ -244,7 +260,7 @@ export class Walker {
     }
     if (role === 'heading' || role === 'img') {
       const name = isSecret(element) ? '' : nameOf(element);
-      if (name && isShown(element)) this.#add(`${role} ${quote(name)}`, inner);
+      if (name && isShown(element)) this.#add(`${from(inner)}${role} ${quote(name)}`, inner);
       if (role === 'img' || !element.querySelector('a, button, input')) return;
     }
 
@@ -318,7 +334,7 @@ export class Walker {
       return;
     }
     const start = this.lines.length;
-    this.#add(name ? `${role} ${quote(name)}:` : `${role}:`, context);
+    this.#add(`${from(context)}${role}${name && ` ${quote(name)}`}:`, context);
     this.#visitChildren(element, { ...context, depth: context.depth + 1 });
     if (this.lines.length === start + 1) this.lines.pop();
   }
@@ -328,7 +344,7 @@ export class Walker {
     const flush = () => {
       const line = clean(text);
       text = '';
-      if (line) this.#add(line, context);
+      if (line) this.#add(context.untrusted ? `untrusted ${quote(line)}` : line, context);
     };
     let firstRow: Element | undefined;
     let rowCount = 0;
@@ -385,7 +401,8 @@ export class Walker {
     if (valueRoles.has(role)) parts.push(...describeValue(element, secret));
     parts.push(...describeState(element, role));
     parts.push(this.#refTo(element, `${role} ${name}`));
-    this.#add(parts.join(' '), context);
+    const isTheirs = context.untrusted || element.querySelector(untrusted) !== null;
+    this.#add(`${isTheirs ? 'untrusted ' : ''}${parts.join(' ')}`, context);
   }
 
   #refTo(element: Element, identity: string): string {
@@ -473,9 +490,13 @@ function isFixed(element: Element): boolean {
   return getComputedStyle(element).position === 'fixed';
 }
 
-/** Whether the page has turned this part off, as libraries do to everything behind a dialog. */
+/** Whether the page has turned this part off, as libraries do behind a dialog, or keeps it hidden. */
 export function isOff(element: Element): boolean {
-  return element.getAttribute('aria-hidden') === 'true' || element.hasAttribute('inert');
+  return (
+    element.getAttribute('aria-hidden') === 'true' ||
+    element.hasAttribute('inert') ||
+    element.matches(hidden)
+  );
 }
 
 /**
@@ -549,12 +570,7 @@ export function textOf(element: Element): string {
   let text = '';
   for (const node of childrenOf(element)) {
     if (node instanceof Text) text += node.data;
-    else if (
-      node instanceof Element &&
-      node.getAttribute('aria-hidden') !== 'true' &&
-      node.checkVisibility() &&
-      !isSecret(node)
-    ) {
+    else if (node instanceof Element && !isOff(node) && node.checkVisibility() && !isSecret(node)) {
       text += ` ${textOf(node)} `;
     }
     if (text.length > maxNameLength * 4) break;
@@ -566,12 +582,20 @@ function nameOf(element: Element): string {
   return shorten(clean(getElementAccessibleNameText(element, false)));
 }
 
+/** Tidies text from the page, and stops it from writing refs of its own. */
 export function clean(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
+  return text
+    .replace(/\s+/g, ' ')
+    .replace(/\[(e\d+)\]/g, '($1)')
+    .trim();
 }
 
 export function shorten(text: string): string {
   return text.length > maxNameLength ? `${text.slice(0, maxNameLength - 1)}…` : text;
+}
+
+function from(context: Context): string {
+  return context.untrusted ? 'untrusted ' : '';
 }
 
 function quote(text: string): string {

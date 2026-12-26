@@ -9,6 +9,9 @@ const secretAutocomplete = new Set([
 /** Fields that were password fields when first seen stay secret, even after a "show password" click. */
 const seenPasswords = new WeakSet<Element>();
 
+/** Parts the app keeps out of reach, such as the panel a person talks to the model in. */
+export const hidden = '[data-indwell-hidden]';
+
 /** Whether an element's value or text must never be read back. */
 export function isSecret(element: Element): boolean {
   if (element instanceof HTMLInputElement) {

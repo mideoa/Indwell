@@ -20,7 +20,7 @@
 // point to local files.
 // @ts-nocheck: upstream uses looser TypeScript settings.
 
-import { isSecret } from '../secret';
+import { hidden, isSecret } from '../secret';
 
 import { beginDOMCaches, closestCrossShadow, elementSafeTagName, enclosingShadowRootOrDocument, endDOMCaches, getAssociatedLabels, getElementComputedStyle, isElementStyleVisibilityVisible, isListBoxSelect, isVisibleTextNode, parentElementOrShadowHost } from './dom-utils';
 
@@ -713,7 +713,7 @@ function insideTargetElement(options: AccessibleNameOptions) {
 function getTextAlternativeInternal(element: Element, options: AccessibleNameOptions): CompositeString {
   if (options.visitedElements.has(element))
     return emptyCompositeString();
-  if (options.embeddedInTargetElement !== 'self' && isSecret(element))
+  if (options.embeddedInTargetElement !== 'self' && (isSecret(element) || element.matches(hidden)))
     return emptyCompositeString();
 
   const childOptions: AccessibleNameOptions = {

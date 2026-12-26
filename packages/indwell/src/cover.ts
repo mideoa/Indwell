@@ -84,6 +84,6 @@ function hasLayerBetween(inner: Element, outer: Element): boolean {
   return false;
 }
 
-function parentOf(element: Element): Element | null {
+export function parentOf(element: Element): Element | null {
   return element.parentElement ?? (element.getRootNode() as ShadowRoot).host ?? null;
 }

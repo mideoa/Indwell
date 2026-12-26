@@ -6,6 +6,8 @@ export interface Kit {
     children: ReactNode;
     kind?: 'primary' | 'danger' | 'ghost';
     type?: 'button' | 'submit';
+    /** What to ask the user before a model uses it. */
+    'data-indwell-confirm'?: string;
     onClick?: () => void;
   }): ReactNode;
   TextField(props: {

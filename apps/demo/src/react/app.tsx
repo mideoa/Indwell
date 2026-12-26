@@ -204,7 +204,11 @@ function Tasks({ kit, store, state }: ViewProps): ReactNode {
               checked={task.done}
               onChange={(checked) => store.setTaskDone(task.id, checked)}
             />
-            <kit.Button kind="ghost" onClick={() => store.deleteTask(task.id)}>
+            <kit.Button
+              kind="ghost"
+              data-indwell-confirm="Delete this task?"
+              onClick={() => store.deleteTask(task.id)}
+            >
               Delete
             </kit.Button>
           </li>

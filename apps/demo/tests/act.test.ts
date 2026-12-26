@@ -1,4 +1,12 @@
-import { type Acted, act, find, outline, type Step } from 'indwell';
+import {
+  type Acted,
+  act,
+  type ConfirmRequest,
+  createIndwell,
+  find,
+  outline,
+  type Step,
+} from 'indwell';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { mui } from '../src/react/mui';
@@ -23,8 +31,15 @@ function ref(line: string | RegExp, text = outline().text): string {
   return found;
 }
 
+let asked: ConfirmRequest[] = [];
+
+/** Runs steps for a user who agrees to everything. */
 async function run(...steps: Step[]): Promise<Acted> {
-  const result = await act(steps);
+  const confirm = (request: ConfirmRequest) => {
+    asked.push(request);
+    return true;
+  };
+  const result = await act(steps, { confirm });
   expect(result.status, result.text).toBe('done');
   return result;
 }
@@ -33,7 +48,10 @@ describe.each(versions)('%s', (_name, openVersion) => {
   let store: Store;
   let close = () => {};
 
-  beforeEach(() => page.viewport(1100, 800));
+  beforeEach(async () => {
+    asked = [];
+    await page.viewport(1100, 800);
+  });
   afterEach(() => close());
 
   async function open(view: string): Promise<void> {
@@ -54,6 +72,7 @@ describe.each(versions)('%s', (_name, openVersion) => {
     expect(added.text).not.toContain('Schedule team standup');
     await run({ click: ref('checkbox "Book flights"', added.text) });
     await run({ click: ref(/checkbox "Review Q2 budget report".*button "Delete"/) });
+    expect(asked.map(({ message }) => message)).toEqual(['Send this form?', 'Delete this task?']);
     expect(store.state.tasks).toHaveLength(5);
     expect(store.state.tasks.at(-1)).toMatchObject({ text: 'Book flights', done: true });
   });
@@ -75,14 +94,14 @@ describe.each(versions)('%s', (_name, openVersion) => {
 
   test('a payment is sent in two calls', async () => {
     await open('payments');
-    const asked = await run(
+    const question = await run(
       { choose: 'Birch Studio', in: ref('combobox "Recipient"') },
       { type: '1234.56', into: ref(/(?:spinbutton|textbox) "Amount \(USD\)"/) },
       { click: ref('radio "Same day"') },
       { click: ref('button "Send payment"') },
     );
     expect(store.state.payments).toEqual([]);
-    await run({ click: ref('button "Send"', asked.text) });
+    await run({ click: ref('button "Send"', question.text) });
     expect(store.state.payments).toMatchObject([
       { recipient: 'Birch Studio', amountCents: 123456, speed: 'same-day' },
     ]);
@@ -133,11 +152,60 @@ describe.each(versions)('%s', (_name, openVersion) => {
     expect((await act([{ click: link }])).status).toBe('blocked');
   });
 
+  test('nothing is sent, deleted or agreed to unless the user says so', async () => {
+    await open('tasks');
+    const before = store.state;
+    const remove = ref(/checkbox "Review Q2 budget report".*button "Delete"/);
+    expect((await act([{ click: remove }])).status).toBe('needs_confirmation');
+    expect((await act([{ click: remove }], { confirm: () => false })).status).toBe('blocked');
+    const steps = [
+      { type: 'Sneaky', into: ref('textbox "New task"') },
+      { press: 'Enter', on: ref('textbox "New task"') },
+    ];
+    expect(await act(steps)).toMatchObject({ status: 'needs_confirmation', steps: 1 });
+    expect(store.state).toBe(before);
+
+    close();
+    await open('settings');
+    await run({ click: ref('button "Delete account"', find('delete account').text) });
+    const dialog = outline().text;
+    const answer = { click: ref('button "Delete account"', dialog) };
+    expect((await act([answer])).status).toBe('needs_confirmation');
+    expect(store.state.accountDeleted).toBe(false);
+  });
+
+  test('a declared action works next to ordinary steps', async () => {
+    await open('home');
+    const indwell = createIndwell();
+    indwell.action({
+      name: 'add_task',
+      description: 'Add a task',
+      input: {
+        type: 'object',
+        properties: { text: { type: 'string', minLength: 1 } },
+        required: ['text'],
+      },
+      run: ({ text }: { text: string }) => {
+        store.addTask(text);
+        return { count: store.state.tasks.length };
+      },
+    });
+    const result = await indwell.act([
+      { click: ref('link "Tasks') },
+      { run: 'add_task', input: { text: 'Call the bank' } },
+    ]);
+    expect(result).toMatchObject({ status: 'done', outputs: [{ count: 6 }] });
+    expect(result.text).toContain('add_task returned: {"count":6}');
+    expect(result.text).toContain('checkbox "Call the bank"');
+  });
+
   test('the account is deleted only after confirming', async () => {
     await open('settings');
-    const asked = await run({ click: ref('button "Delete account"', find('delete account').text) });
+    const question = await run({
+      click: ref('button "Delete account"', find('delete account').text),
+    });
     expect(store.state.accountDeleted).toBe(false);
-    await run({ click: ref('button "Delete account"', asked.text) });
+    await run({ click: ref('button "Delete account"', question.text) });
     expect(store.state.accountDeleted).toBe(true);
   });
 });

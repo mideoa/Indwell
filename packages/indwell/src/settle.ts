@@ -4,8 +4,8 @@ const maxNoise = 1000;
 const maxBusy = 5000;
 
 /** Runs something, then waits until the page has finished reacting to it. */
-export async function settleAfter(run: () => void): Promise<void> {
-  // Counted from the start, because some browsers follow a link a little after the click.
+export async function settleAfter(run: () => unknown): Promise<void> {
+  // Counted from the start, because pages can take a moment to react.
   let lastChange = performance.now();
   const observer = new MutationObserver(() => {
     lastChange = performance.now();
@@ -16,9 +16,22 @@ export async function settleAfter(run: () => void): Promise<void> {
     childList: true,
     subtree: true,
   });
-  const start = performance.now();
+  const listening = new AbortController();
+  const { signal } = listening;
+  let link: HTMLAnchorElement | undefined;
+  const noteLink = (event: MouseEvent) => {
+    if (!event.defaultPrevented) link = linkInPage(event);
+  };
+  const followed = new Promise((resolve) => {
+    addEventListener('hashchange', resolve, { signal });
+    setTimeout(resolve, maxNoise);
+  });
+  addEventListener('click', noteLink, { signal });
   try {
-    run();
+    await run();
+    // Some browsers follow a link a while after the click, and nothing changes until then.
+    if (link) await followed;
+    const start = performance.now();
     await nextFrame();
     await nextFrame();
     for (;;) {
@@ -30,7 +43,16 @@ export async function settleAfter(run: () => void): Promise<void> {
     }
   } finally {
     observer.disconnect();
+    listening.abort();
   }
+}
+
+/** The link that was clicked, if it goes to another place in this same page, like "#/cards". */
+function linkInPage(event: MouseEvent): HTMLAnchorElement | undefined {
+  const link = event.composedPath().find((element) => element instanceof HTMLAnchorElement);
+  if (!link?.hash || link.hash === location.hash || link.hasAttribute('download')) return undefined;
+  const isHere = link.href.split('#')[0] === location.href.split('#')[0];
+  return isHere && (!link.target || link.target === '_self') ? link : undefined;
 }
 
 /** Whether something is moving that will stop, such as a dialog closing. */

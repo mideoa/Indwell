@@ -24,13 +24,13 @@ import { useId, useState } from 'react';
 import type { Kit } from './kit';
 
 export const mui: Kit = {
-  Button({ children, kind, type = 'button', onClick }) {
+  Button({ children, kind, type = 'button', ...props }) {
     return (
       <Button
         type={type}
         variant={kind === 'primary' || kind === 'danger' ? 'contained' : 'text'}
         color={kind === 'danger' ? 'error' : 'primary'}
-        onClick={onClick}
+        {...props}
       >
         {children}
       </Button>

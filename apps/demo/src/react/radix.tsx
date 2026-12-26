@@ -14,9 +14,9 @@ import { useId } from 'react';
 import type { Kit } from './kit';
 
 export const radix: Kit = {
-  Button({ children, kind, type = 'button', onClick }) {
+  Button({ children, kind, type = 'button', ...props }) {
     return (
-      <button type={type} className={kind} onClick={onClick}>
+      <button type={type} className={kind} {...props}>
         {children}
       </button>
     );

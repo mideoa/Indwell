@@ -31,9 +31,9 @@ import {
 import type { Kit } from './kit';
 
 export const reactAria: Kit = {
-  Button({ children, kind, type = 'button', onClick }) {
+  Button({ children, kind, type = 'button', onClick, ...props }) {
     return (
-      <Button type={type} className={kind ?? ''} onPress={onClick}>
+      <Button type={type} className={kind ?? ''} onPress={onClick} {...props}>
         {children}
       </Button>
     );

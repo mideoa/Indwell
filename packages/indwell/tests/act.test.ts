@@ -110,7 +110,7 @@ test('Enter sends a form, and Escape closes a dialog', async () => {
     event.preventDefault();
     sent++;
   };
-  await act([{ type: 'Sam', into: refOf('Name') }, { press: 'Enter' }]);
+  await act([{ type: 'Sam', into: refOf('Name') }, { press: 'Enter' }], { confirm: () => true });
   expect(sent).toBe(1);
   ($('dialog') as HTMLDialogElement).showModal();
   await act([{ press: 'Escape' }]);

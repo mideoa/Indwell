@@ -1,7 +1,7 @@
 import { findCover } from './cover';
 import { isOff, shrink, textOf, topModal, Walker } from './outline';
 import { beginAriaCaches, endAriaCaches } from './playwright/role-utils';
-import { isSecret } from './secret';
+import { hidden, isSecret } from './secret';
 
 export interface FindOptions {
   /** The most matches to describe. Defaults to 20. */
@@ -87,7 +87,7 @@ export function find(query: string, { limit = 20, maxTokens = 2000 }: FindOption
  */
 function collect(root: Element): Map<Element, string> {
   const raw = new Map<Element, string>();
-  if (isSecret(root)) return raw;
+  if (isSecret(root) || root.closest(hidden)) return raw;
   const add = (unit: Element, text: string | null) => {
     if (text?.trim()) raw.set(unit, `${raw.get(unit) ?? ''} ${text}`);
   };
