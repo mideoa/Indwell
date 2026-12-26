@@ -11,6 +11,7 @@ import {
   getElementAccessibleNameText,
   isTextNodeNotRendered,
 } from './playwright/role-utils';
+import { refFor } from './refs';
 import { isSecret } from './secret';
 import { appTotal, isHeader } from './total';
 
@@ -77,7 +78,7 @@ const groupRoles = new Map([
 const rowRoles = new Set(['listitem', 'row', 'treeitem']);
 const listSelector =
   'table, ul, ol, [role="grid"], [role="list"], [role="table"], [role="tree"], [role="treegrid"]';
-const dialogs = 'dialog, [role="dialog"], [role="alertdialog"]';
+export const dialogs = 'dialog, [role="dialog"], [role="alertdialog"]';
 const controlTags = 'a, button, input, select, textarea';
 const controlSelector = [
   controlTags,
@@ -107,7 +108,7 @@ const everywhere: Box = {
 /** Elements that are described on lines of their own. */
 type Units = Pick<ReadonlySet<Element>, 'has'>;
 
-interface Line {
+export interface Line {
   text: string;
   /** Set on rows, which can be left out to save space. */
   row?: Element;
@@ -128,20 +129,14 @@ interface Context {
   rowRef?: string;
 }
 
-let nextRef = 1;
-const refs = new WeakMap<Element, { ref: string; identity: string }>();
-
-/** Keeps an element's ref while it is still the same thing, by role and name. */
-function refFor(element: Element, identity: string): string {
-  const known = refs.get(element);
-  if (known?.identity === identity) return known.ref;
-  const ref = `e${nextRef++}`;
-  refs.set(element, { ref, identity });
-  return ref;
-}
-
 /** Describes what is on screen. Content that is scrolled out of view is skipped, not read. */
 export function outline({ maxTokens = 2000 }: OutlineOptions = {}): Outline {
+  const walker = readScreen();
+  const text = shrink(walker.lines, maxTokens, (row) => walker.listRef(row.parentElement ?? row));
+  return { text, elements: walker.elements };
+}
+
+export function readScreen(): Walker {
   const walker = new Walker();
   beginAriaCaches();
   try {
@@ -149,8 +144,7 @@ export function outline({ maxTokens = 2000 }: OutlineOptions = {}): Outline {
   } finally {
     endAriaCaches();
   }
-  const text = shrink(walker.lines, maxTokens, (row) => walker.listRef(row.parentElement ?? row));
-  return { text, elements: walker.elements };
+  return walker;
 }
 
 export class Walker {
@@ -159,6 +153,7 @@ export class Walker {
   #above = false;
   #below = false;
   #listRefs = 0;
+  readonly #contexts = new Map<Element, string>();
   #screen: Box = everywhere;
   #cover?: Cover;
   #leftOutCovered = false;
@@ -394,7 +389,7 @@ export class Walker {
   }
 
   #refTo(element: Element, identity: string): string {
-    const ref = refFor(element, identity);
+    const ref = refFor(element, identity, this.#contexts);
     this.elements.set(ref, element);
     return `[${ref}]`;
   }
@@ -571,11 +566,11 @@ function nameOf(element: Element): string {
   return shorten(clean(getElementAccessibleNameText(element, false)));
 }
 
-function clean(text: string): string {
+export function clean(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-function shorten(text: string): string {
+export function shorten(text: string): string {
   return text.length > maxNameLength ? `${text.slice(0, maxNameLength - 1)}…` : text;
 }
 
