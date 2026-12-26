@@ -1,3 +1,4 @@
+import { type Cover, findCover } from './cover';
 import {
   beginAriaCaches,
   endAriaCaches,
@@ -121,6 +122,8 @@ interface Context {
   /** Set inside a label, whose text is already its control's name. */
   inLabel: boolean;
   parentHasPointer: boolean;
+  /** Set under something that covers the screen, where nothing can be used. */
+  covered?: boolean;
   /** Set for a row that can be clicked, as well as anything inside it. */
   rowRef?: string;
 }
@@ -156,19 +159,26 @@ export class Walker {
   #above = false;
   #below = false;
   #listRefs = 0;
+  #screen: Box = everywhere;
+  #cover?: Cover;
+  #leftOutCovered = false;
   /** Set when describing one match: other matches have their own line, so they are skipped. */
   #otherUnits?: Units;
 
   walkPage(): void {
+    this.#screen = { top: 0, left: 0, right: innerWidth, bottom: innerHeight };
+    this.#cover = findCover();
     const context: Context = {
       depth: 0,
-      clip: { top: 0, left: 0, right: innerWidth, bottom: innerHeight },
+      clip: this.#screen,
+      covered: this.#cover !== undefined,
       inLabel: false,
       parentHasPointer: false,
     };
     this.#visit(topModal() ?? document.body, context);
     if (this.#above) this.lines.unshift({ text: '(more content above)' });
     if (this.#below) this.lines.push({ text: '(more content below)' });
+    if (this.#leftOutCovered) this.lines.push({ text: '(the page behind this is covered)' });
   }
 
   /** Describes one element on one line, wherever it is on the page. */
@@ -206,13 +216,21 @@ export class Walker {
     // Libraries hide a real checkbox in a tiny box and draw their own. Its label says if it's on screen.
     const isTiny = hasBox && box.width <= 1 && box.height <= 1;
     const isBehindLabel = isTiny && context.inLabel;
-    if (hasBox && !isBehindLabel && !overlaps(box, context.clip)) {
-      if (box.bottom <= context.clip.top) this.#above = true;
-      else if (box.top >= context.clip.bottom) this.#below = true;
+    // Fixed items stay put when what they are in scrolls, so they are only cut off by the screen.
+    const isCut = !this.#otherUnits && context.clip !== this.#screen && !isFixed(element);
+    const clip = isCut || this.#otherUnits ? context.clip : this.#screen;
+    if (hasBox && !isBehindLabel && !overlaps(box, clip)) {
+      if (!context.covered) {
+        if (box.bottom <= clip.top) this.#above = true;
+        else if (box.top >= clip.bottom) this.#below = true;
+      }
+      this.#visitFixedIn(element, context);
       return;
     }
 
-    const inner = { ...context };
+    const inner = { ...context, clip };
+    if (this.#cover) inner.covered = this.#cover.hides(element) === true;
+
     if (isBehindLabel) inner.clip = everywhere;
     if (
       element.scrollHeight > element.clientHeight + 1 ||
@@ -220,7 +238,7 @@ export class Walker {
     ) {
       style = getComputedStyle(element);
       if (hasBox && !isTiny && style.overflow !== 'visible' && !this.#otherUnits)
-        inner.clip = intersect(box, context.clip);
+        inner.clip = intersect(box, inner.clip);
     }
 
     let role: string = getAriaRole(element) ?? '';
@@ -237,7 +255,11 @@ export class Walker {
 
     style ??= getComputedStyle(element);
     const hasPointer = style.cursor === 'pointer';
-    if (isClickable(element, hasPointer && !context.parentHasPointer) && isShown(element)) {
+    if (
+      !inner.covered &&
+      isClickable(element, hasPointer && !context.parentHasPointer) &&
+      isShown(element)
+    ) {
       if (!rowRoles.has(role) && !element.querySelector(controlSelector)) {
         // Libraries put empty elements around pop-ups to catch the Tab key. Nobody can click those.
         if (hasBox || nameOf(element) || textOf(element).trim()) {
@@ -276,6 +298,16 @@ export class Walker {
     if (isFullList) this.#add(`(more in this scroll box) ${this.listRef(element)}`, context);
   }
 
+  /** Finds what is still on screen in something that isn't. Rows are skipped to keep this fast. */
+  #visitFixedIn(parent: Element, context: Context): void {
+    // Going from one to the next like this is much faster than looping over `children`.
+    for (let element = parent.firstElementChild; element; element = element.nextElementSibling) {
+      if (isRow(element) || isOff(element)) continue;
+      if (isFixed(element)) this.#visit(element, { ...context, clip: this.#screen });
+      else if (element.firstElementChild) this.#visitFixedIn(element, context);
+    }
+  }
+
   #visitRow(element: Element, context: Context): void {
     const { rowRef, ...inner } = context;
     const row: string[] = rowRef ? [`clickable ${rowRef}`] : [];
@@ -286,7 +318,7 @@ export class Walker {
 
   #visitGroup(element: Element, role: string, context: Context): void {
     const name = nameOf(element);
-    if (!name && groupRoles.get(role)) {
+    if (context.covered || (!name && groupRoles.get(role))) {
       this.#visitChildren(element, context);
       return;
     }
@@ -343,6 +375,10 @@ export class Walker {
   }
 
   #addControl(element: Element, role: string, context: Context): void {
+    if (context.covered) {
+      this.#leftOutCovered = true;
+      return;
+    }
     const secret = isSecret(element);
     // A field's name comes from its label. Other names come from the content, which may be secret.
     const isField =
@@ -364,7 +400,8 @@ export class Walker {
   }
 
   #add(text: string, context: Context): void {
-    if (context.row) context.row.push(text);
+    if (context.covered) this.#leftOutCovered = true;
+    else if (context.row) context.row.push(text);
     else this.lines.push({ text: `${indent(context.depth)}- ${text}` });
   }
 }
@@ -435,6 +472,10 @@ function selectLabel(element: Element): string {
     .map((id) => root.getElementById(id))
     .filter((label) => label && !element.contains(label) && !isSecret(label));
   return shorten(clean(labels.map((label) => textOf(label as Element)).join(' ')));
+}
+
+function isFixed(element: Element): boolean {
+  return getComputedStyle(element).position === 'fixed';
 }
 
 /** Whether the page has turned this part off, as libraries do to everything behind a dialog. */

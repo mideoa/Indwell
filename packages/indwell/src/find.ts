@@ -1,3 +1,4 @@
+import { findCover } from './cover';
 import { isOff, shrink, textOf, topModal, Walker } from './outline';
 import { beginAriaCaches, endAriaCaches } from './playwright/role-utils';
 import { isSecret } from './secret';
@@ -41,11 +42,13 @@ export function find(query: string, { limit = 20, maxTokens = 2000 }: FindOption
 
   // Working out names is slow, so search the raw text first and name only the matches.
   const raw = collect(topModal() ?? document.body);
+  const cover = findCover();
   const matches: Element[] = [];
   const wholeWordMatches: Element[] = [];
   for (const [unit, text] of raw) {
     const lower = text.toLowerCase();
     if (!words.every((word) => lower.includes(word)) || !isRendered(unit)) continue;
+    if (cover?.hides(unit)) continue;
     // "Invoice 70" should come before "Invoice 700".
     if (words.every((word) => hasWholeWord(lower, word))) wholeWordMatches.push(unit);
     else matches.push(unit);

@@ -241,3 +241,76 @@ test('a list of choices that can be focused still shows its choices', () => {
     '  - option "Pro" [e2]',
   ]);
 });
+
+const cover = '<div style="position: fixed; inset: 0; background: #0006"></div>';
+const box = 'position: fixed; top: 200px; left: 200px; width: 200px';
+
+test.each([
+  [
+    'next to its dimmed layer',
+    `<main>Hi <button>Pay</button></main>${cover}
+    <div style="${box}">Sure? <button>Yes</button></div>`,
+  ],
+  [
+    'inside its dimmed layer',
+    `<main><a href="#">Pay</a></main>
+    <div style="position: fixed; inset: 0; display: grid"><p>Sure? <button>Yes</button></p></div>`,
+  ],
+  [
+    'inside the page',
+    `<main style="position: relative; height: 900px"><button>Pay</button>
+    ${cover}<div style="${box}">Sure? <button>Yes</button></div></main>`,
+  ],
+  [
+    'in the middle of a page that is its own layer',
+    `<main style="position: relative; height: 600px">
+    <button>Pay</button><div style="${box}; top: 280px; left: 380px; z-index: 2">Sure? <button>Yes</button></div>
+    </main><div style="position: fixed; inset: 0; z-index: 1"></div>`,
+  ],
+  [
+    'in a wrapper that lets clicks through',
+    `<button>Pay</button>${cover}
+    <div style="position: fixed; inset: 0; pointer-events: none">
+    <p style="pointer-events: auto; width: 200px">Sure? <button>Yes</button></p></div>`,
+  ],
+])('a home-made dialog hides the page behind it: %s', (_name, html) => {
+  expect(read(html).split('\n')).toEqual([
+    '- Sure?',
+    '- button "Yes" [e1]',
+    '(the page behind this is covered)',
+  ]);
+  expect(find('pay').total).toBe(0);
+  expect(find('yes').total).toBe(1);
+});
+
+test('a full-screen background or app frame does not hide the page', () => {
+  const background = '<div style="position: fixed; inset: 0; z-index: -1"></div>';
+  expect(read(`${background}<button>Pay</button>`)).toBe('- button "Pay" [e1]');
+  const lower = '<div style="position: fixed; inset: 0"></div>';
+  expect(read(`${lower}<p style="position: relative"><button>Pay</button></p>`)).toBe(
+    '- button "Pay" [e1]',
+  );
+  const frame = '<div style="position: fixed; inset: 0"><button>Pay</button></div>';
+  expect(read(frame)).toBe('- button "Pay" [e1]');
+});
+
+test('a layer that lets clicks through does not hide the page', () => {
+  const layer = '<div style="position: fixed; inset: 0; pointer-events: none"></div>';
+  expect(read(`<button>Pay</button>${layer}`)).toBe('- button "Pay" [e1]');
+});
+
+test('fixed items are listed when what they are in has scrolled away', () => {
+  document.body.innerHTML = `<section style="height: 100px"><div><button style="${box}">Chat</button>
+    <button>Gone</button></div></section><p style="height: 2000px">Story</p>`;
+  scrollTo(0, 500);
+  const { text } = outline();
+  expect(text).toMatch(/button "Chat" \[e\d+\]/);
+  expect(text).not.toContain('Gone');
+  scrollTo(0, 0);
+});
+
+test('fixed items are not cut off by the scroll box they are in', () => {
+  const text = read(`<div style="height: 50px; overflow: auto">Top
+    <div style="${box}"><button>Chat</button></div></div>`);
+  expect(text).toContain('button "Chat"');
+});

@@ -13,6 +13,11 @@ const pages: Array<[name: string, targetMs: number, open: () => void]> = [
   ['dashboard, 200 rows', 10, () => show(dashboard(200))],
   ['dashboard, 850 rows', 10, () => show(dashboard(850))],
   ['loose parts', 10, () => show(loose(5500))],
+  [
+    'loose parts, covered',
+    10,
+    () => show(`${loose(5500)}<div style="position: fixed; inset: 0"><button>Yes</button></div>`),
+  ],
 ];
 
 test.each(pages)('%s', (name, targetMs, open) => {
