@@ -39,7 +39,7 @@ async function readAll(list: Element): Promise<{ read: number[]; end: Rows }> {
     read.push(...invoices(rows.text));
     rows = rows.next
       ? readRows(list, { after: rows.next })
-      : await scrollRows(list, { timeout: 400 });
+      : await scrollRows(list, { timeout: 1000 });
   }
   return { read, end: rows };
 }

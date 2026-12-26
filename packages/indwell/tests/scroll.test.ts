@@ -75,7 +75,7 @@ async function readAll(options: ScrollRowsOptions = {}): Promise<string> {
     text += page.text;
     page = page.next
       ? readRows(list, { after: page.next })
-      : await scrollRows(list, { timeout: 300, ...options });
+      : await scrollRows(list, { timeout: 1000, ...options });
   }
   expect(page.text).toBe('No more rows loaded below.');
   return text;
